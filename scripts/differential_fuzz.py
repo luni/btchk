@@ -163,6 +163,7 @@ def gen(rng):
             open(p, 'wb').write(c)
         # random orphan files inside the tree (deterministic content)
         if not single and orphans:
+            os.makedirs(os.path.join(d, root_name), exist_ok=True)
             for oi, oc in enumerate(orphans):
                 open(os.path.join(d, root_name, f'orphan{oi}.bin'), 'wb').write(oc)
     return setup, flags

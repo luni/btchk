@@ -27,13 +27,18 @@ pub enum IoMode {
 #[command(
     name = "torsum",
     about = "Verify the integrity of downloaded torrent files against their .torrent metadata",
-    version
+    version,
+    override_usage = "torsum [OPTIONS] <TORRENT_FILE> [PATH]"
 )]
 pub struct Cli {
     /// Path to the .torrent file
-    pub torrent_file: PathBuf,
+    #[arg(required_unless_present = "generate_completions")]
+    pub torrent_file: Option<PathBuf>,
     /// Path to the downloaded files (default: same as torrent file directory)
     pub path: Option<PathBuf>,
+    /// Print shell completions to stdout and exit
+    #[arg(long, value_name = "SHELL")]
+    pub generate_completions: Option<clap_complete::Shell>,
     /// List files in the target folder that are not part of the torrent
     /// (multi-file torrents only)
     #[arg(long)]
@@ -99,7 +104,9 @@ impl Cli {
     pub fn into_options(self) -> CliOptions {
         let jobs = self.jobs.map(|j| j as usize).unwrap_or_else(default_jobs);
         CliOptions {
-            torrent_file: self.torrent_file,
+            torrent_file: self
+                .torrent_file
+                .expect("torrent_file is validated before into_options"),
             path: self.path,
             no_progress: self.no_progress,
             options: VerificationOptions {
