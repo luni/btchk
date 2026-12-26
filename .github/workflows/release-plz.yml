@@ -65,3 +65,5 @@ jobs:
       tag: ${{ needs.release-plz.outputs.tag }}
     permissions:
       contents: write
+      attestations: write
+      id-token: write

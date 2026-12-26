@@ -5,7 +5,9 @@ name: release binaries
 # (e.g. for a release that predates the automation).
 
 permissions:
-  contents: write
+  contents: write      # upload release assets
+  attestations: write  # build-provenance attestations
+  id-token: write      # OIDC token for signing
 
 on:
   workflow_call:
@@ -86,3 +88,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ inputs.tag }}" "$asset" --clobber
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: ${{ env.asset }}

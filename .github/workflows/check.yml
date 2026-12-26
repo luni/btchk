@@ -77,3 +77,34 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked
+
+  audit:
+    name: Security audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Scan dependencies for known vulnerabilities
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  # Single stable check name for branch protection; stays valid when the
+  # matrix above changes. Always runs so skipped/cancelled deps count.
+  ci-gate:
+    name: CI green
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [static-checks, tests, audit]
+    if: always()
+
+    steps:
+      - name: Verify all jobs succeeded
+        env:
+          RESULTS: "${{ needs.static-checks.result }} ${{ needs.tests.result }} ${{ needs.audit.result }}"
+        run: |
+          echo "job results: $RESULTS"
+          [ "$RESULTS" = "success success success" ]
