@@ -23,7 +23,8 @@ Known intentional divergences are normalized away:
 import hashlib, os, random, subprocess, sys, tempfile
 
 RUST = os.environ.get('TORSUM_BIN', os.path.join(os.path.dirname(__file__), '..', 'target', 'release', 'torsum'))
-PYLEGACY = os.environ.get('PYLEGACY', '/tmp/pylegacy')
+# uv resolves the project path against each scenario's cwd; pin it absolute
+PYLEGACY = os.path.abspath(os.environ.get('PYLEGACY', '/tmp/pylegacy'))
 PY = ['uv', 'run', '--project', PYLEGACY, 'python', '-m', 'check_by_torrent']
 def enc(x):
     if isinstance(x, int): return b'i%de' % x
