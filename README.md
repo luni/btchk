@@ -1,5 +1,8 @@
 # torsum
 
+[![CI](https://github.com/luni/torsum/actions/workflows/check.yml/badge.svg)](https://github.com/luni/torsum/actions/workflows/check.yml)
+[![codecov](https://codecov.io/gh/luni/torsum/graph/badge.svg)](https://codecov.io/gh/luni/torsum)
+
 `torsum` verifies the integrity of downloaded torrent payloads against the
 piece hashes stored in their `.torrent` metadata. Unlike `.sha256`-style
 checksums it validates local data piecewise against the torrent manifest:

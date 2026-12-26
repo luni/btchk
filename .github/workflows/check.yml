@@ -94,6 +94,40 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Collect coverage
+        run: cargo llvm-cov --locked --workspace --lcov --output-path lcov.info
+
+      # informational only: upload flakiness must not block the gate, so
+      # coverage is deliberately not part of ci-gate's needs
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
   # Single stable check name for branch protection; stays valid when the
   # matrix above changes. Always runs so skipped/cancelled deps count.
   ci-gate:

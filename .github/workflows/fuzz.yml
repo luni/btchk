@@ -1,0 +1,52 @@
+name: Differential fuzz
+
+# Weekly differential fuzz of the Rust implementation against the frozen
+# python-legacy reference. The oracle never changes, so a failure here is
+# always a regression on the Rust side (or new evidence for the documented
+# divergence list). Seed varies per run but is reproducible: rerun with the
+# run number as seed.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  schedule:
+    - cron: '23 3 * * 0'  # Sunday 03:23 UTC
+  workflow_dispatch:
+
+jobs:
+  fuzz:
+    name: Rust vs python differential fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Checkout python reference implementation
+        uses: actions/checkout@v7
+        with:
+          ref: python-legacy
+          path: pylegacy
+
+      - name: Set up Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v10
+
+      - name: Run differential fuzzer
+        env:
+          PYLEGACY: pylegacy
+        run: python3 scripts/differential_fuzz.py 1000 ${{ github.run_number }}
