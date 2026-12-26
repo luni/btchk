@@ -30,8 +30,7 @@ fn missing_positional_is_usage_error() {
     assert_eq!(
         outcome.code, 2,
         "expected usage error for missing positional, got code={} stdout={}",
-        outcome.code,
-        outcome.stdout
+        outcome.code, outcome.stdout
     );
     assert!(outcome.stderr.contains("<TORRENT_FILE>"));
 }
