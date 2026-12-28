@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/luni/torsum/compare/v0.1.0...v0.2.0) - 2026-12-26
+
+### Other
+
+- Add SECURITY.md, coverage collection and scheduled differential fuzzing
+- Format the completions tests
+- Add aarch64-linux and x86_64-macos builds plus shell completions
+- Drop the python-legacy references from the README
+
 ## [0.1.0](https://github.com/luni/torsum/releases/tag/v0.1.0) - 2026-12-26
 
 ### Other
