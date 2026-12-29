@@ -13,6 +13,11 @@ concurrency:
 on:
   pull_request:
   push:
+    # release-plz pushes a short-lived <branch>-tmp-N branch and deletes it
+    # immediately; push checks on it only add duplicate checks that can be
+    # cancelled by the branch deletion.
+    branches-ignore:
+      - 'release-plz-*-tmp-*'
   workflow_call:
   workflow_dispatch:
 
@@ -47,10 +52,10 @@ jobs:
         run: |
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
           cargo build --locked --release --target x86_64-unknown-linux-musl
-          file target/x86_64-unknown-linux-musl/release/torsum
-          ldd target/x86_64-unknown-linux-musl/release/torsum || true
+          file target/x86_64-unknown-linux-musl/release/btchk
+          ldd target/x86_64-unknown-linux-musl/release/btchk || true
           RUSTFLAGS="-C linker=rust-lld" cargo build --locked --release --target aarch64-unknown-linux-musl
-          file target/aarch64-unknown-linux-musl/release/torsum
+          file target/aarch64-unknown-linux-musl/release/btchk
 
   tests:
     name: Tests (${{ matrix.os }}, Rust ${{ matrix.toolchain }})

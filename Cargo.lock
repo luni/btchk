@@ -68,6 +68,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "btchk"
+version = "0.2.0"
+dependencies = [
+ "clap",
+ "clap_complete",
+ "crossbeam-channel",
+ "indicatif",
+ "libc",
+ "memmap2",
+ "sha1",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -461,21 +476,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "pin-project-lite",
-]
-
-[[package]]
-name = "torsum"
-version = "0.2.0"
-dependencies = [
- "clap",
- "clap_complete",
- "crossbeam-channel",
- "indicatif",
- "libc",
- "memmap2",
- "sha1",
- "tempfile",
- "thiserror",
 ]
 
 [[package]]

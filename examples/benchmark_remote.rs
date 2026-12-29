@@ -1,6 +1,6 @@
-//! Remote benchmark helper for torsum. Built as a static musl binary and
+//! Remote benchmark helper for btchk. Built as a static musl binary and
 //! executed on the dedicated benchmark host; it generates deterministic
-//! non-sparse workloads and measures timed runs of torsum and the bundled
+//! non-sparse workloads and measures timed runs of btchk and the bundled
 //! Python baseline. Not part of the published crate.
 
 use std::collections::BTreeMap;
@@ -16,7 +16,7 @@ use sha1::{Digest, Sha1};
 #[derive(Parser)]
 #[command(
     name = "benchmark_remote",
-    about = "Remote benchmark helper for torsum"
+    about = "Remote benchmark helper for btchk"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -59,9 +59,9 @@ enum Cmd {
         /// Workload directories produced by `gen`.
         #[arg(long, required = true)]
         workload: Vec<PathBuf>,
-        /// Path to the torsum binary.
+        /// Path to the btchk binary.
         #[arg(long)]
-        torsum: PathBuf,
+        btchk: PathBuf,
         /// Directory containing the bundled Python environment
         /// (site-packages + check_by_torrent). Empty to skip the baseline.
         #[arg(long)]
@@ -111,7 +111,7 @@ fn main() {
         } => generate(&dir, layout, bytes, files, &piece_length, seed),
         Cmd::Run {
             workload,
-            torsum,
+            btchk,
             python_bundle,
             modes,
             jobs,
@@ -119,7 +119,7 @@ fn main() {
             out,
         } => run(
             &workload,
-            &torsum,
+            &btchk,
             python_bundle.as_deref(),
             &modes,
             &jobs,
@@ -509,7 +509,7 @@ fn load_workload(dir: &Path) -> Option<Workload> {
 
 fn run(
     workloads: &[PathBuf],
-    torsum: &Path,
+    btchk: &Path,
     python_bundle: Option<&Path>,
     modes: &[String],
     jobs: &[u32],
@@ -523,7 +523,7 @@ fn run(
             return 2;
         }
     };
-    let torsum_version = cmd_out(torsum.to_str().unwrap_or("torsum"), &["--version"]);
+    let btchk_version = cmd_out(btchk.to_str().unwrap_or("btchk"), &["--version"]);
 
     for dir in workloads {
         let Some(w) = load_workload(dir) else {
@@ -535,7 +535,7 @@ fn run(
 
         // Warm-up pass per workload (outside timing) so runs are labeled
         // warm-cache; storage cold state is not established here.
-        let warm = Command::new(torsum)
+        let warm = Command::new(btchk)
             .arg(&manifest)
             .arg(&data)
             .arg("--no-progress")
@@ -574,7 +574,7 @@ fn run(
         for rep in 0..reps {
             grid.rotate_left(1);
             for (mode, j) in &grid {
-                let mut cmd = Command::new(torsum);
+                let mut cmd = Command::new(btchk);
                 cmd.arg(&manifest)
                     .arg(&data)
                     .arg("--no-progress")
@@ -582,7 +582,7 @@ fn run(
                     .arg(*mode)
                     .arg("--jobs")
                     .arg(j.to_string());
-                record(&mut log, "torsum", mode, *j, &w, rep, measure(cmd));
+                record(&mut log, "btchk", mode, *j, &w, rep, measure(cmd));
             }
         }
     }
@@ -630,7 +630,7 @@ fn run(
             eprintln!("  !! non-zero exit {code} for {tool} {mode} jobs={jobs}");
         }
     }
-    eprintln!("torsum: {}", torsum_version.trim());
+    eprintln!("btchk: {}", btchk_version.trim());
     0
 }
 

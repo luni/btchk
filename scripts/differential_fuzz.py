@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential fuzzer: compare torsum against the Python reference.
+"""Differential fuzzer: compare btchk against the Python reference.
 
 Generates random torrent layouts with random mutations (corruption,
 truncation, missing files, orphans, incomplete variants) and random flag
@@ -15,14 +15,14 @@ binary first (cargo build --release).
 
 Known intentional divergences are normalized away:
 - python re-marks already-renamed files in its final pass (fresh dedup
-  set); torsum dedups deliberately
-- orphan listings are sorted in torsum, filesystem-order in python
+  set); btchk dedups deliberately
+- orphan listings are sorted in btchk, filesystem-order in python
 - scenarios combining incomplete variants with orphan scans are skipped
-  (torsum protects the variants, python orphans them)
+  (btchk protects the variants, python orphans them)
 """
 import hashlib, os, random, subprocess, sys, tempfile
 
-RUST = os.environ.get('TORSUM_BIN', os.path.join(os.path.dirname(__file__), '..', 'target', 'release', 'torsum'))
+RUST = os.environ.get('BTCHK_BIN', os.path.join(os.path.dirname(__file__), '..', 'target', 'release', 'btchk'))
 # uv resolves the project path against each scenario's cwd; pin it absolute
 PYLEGACY = os.path.abspath(os.environ.get('PYLEGACY', '/tmp/pylegacy'))
 PY = ['uv', 'run', '--project', PYLEGACY, 'python', '-m', 'check_by_torrent']

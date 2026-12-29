@@ -12,7 +12,7 @@ const MODES: &[&str] = &["buffered", "parallel", "mmap", "direct"];
 /// unsupported on tmpfs or non-Linux targets).
 fn mode_supported(dir: &std::path::Path, mode: &str) -> bool {
     let (torrent, _) = single_file(dir, "probe.bin", b"probe-data", PIECE);
-    let out = torsum(
+    let out = btchk(
         dir,
         [
             torrent.as_os_str(),
@@ -47,7 +47,7 @@ fn all_modes_verify_clean_multifile() {
                 MultiEntry::file(&["c.bin"], vec![3u8; 500]),
             ];
             let (torrent, _root) = multi_file(dir.path(), "data", &entries, PIECE);
-            let out = torsum(
+            let out = btchk(
                 dir.path(),
                 [
                     torrent.as_os_str(),
@@ -80,7 +80,7 @@ fn all_modes_report_identical_mismatch() {
         let mut corrupted = read(&payload);
         corrupted[10] ^= 0xff;
         std::fs::write(&payload, corrupted).unwrap();
-        let out = torsum(
+        let out = btchk(
             &sub,
             [
                 torrent.as_os_str(),
@@ -115,7 +115,7 @@ fn all_modes_truncate_to_zeros() {
         let (torrent, payload) = single_file(&sub, "f.bin", &content, PIECE);
         // Truncate inside the second piece: tail bytes become zeros.
         std::fs::write(&payload, &content[..PIECE + 100]).unwrap();
-        let out = torsum(
+        let out = btchk(
             &sub,
             [
                 torrent.as_os_str(),
@@ -155,7 +155,7 @@ fn all_modes_repair_zero_piece() {
             *b = 0xAB;
         }
         std::fs::write(&payload, junk).unwrap();
-        let out = torsum(
+        let out = btchk(
             &sub,
             [
                 torrent.as_os_str(),
@@ -188,7 +188,7 @@ fn all_modes_skip_missing_under_continue() {
             MultiEntry::missing(&["gone.bin"], vec![6u8; PIECE]),
         ];
         let (torrent, _root) = multi_file(&sub, "data", &entries, PIECE);
-        let out = torsum(
+        let out = btchk(
             &sub,
             [
                 torrent.as_os_str(),

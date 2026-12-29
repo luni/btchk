@@ -2,9 +2,9 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use torsum::cli::Cli;
-use torsum::progress::{BarReporter, PlainReporter, Reporter};
-use torsum::verify;
+use btchk::cli::Cli;
+use btchk::progress::{BarReporter, PlainReporter, Reporter};
+use btchk::verify;
 
 fn main() -> ExitCode {
     let cli = Cli::parse();

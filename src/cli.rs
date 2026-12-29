@@ -25,10 +25,10 @@ pub enum IoMode {
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "torsum",
+    name = "btchk",
     about = "Verify the integrity of downloaded torrent files against their .torrent metadata",
     version,
-    override_usage = "torsum [OPTIONS] <TORRENT_FILE> [PATH]"
+    override_usage = "btchk [OPTIONS] <TORRENT_FILE> [PATH]"
 )]
 pub struct Cli {
     /// Path to the .torrent file

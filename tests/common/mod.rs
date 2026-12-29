@@ -1,5 +1,5 @@
 //! Shared helpers for integration tests: bencode encoding, torrent builders
-//! and running the compiled `torsum` binary in a temporary directory.
+//! and running the compiled `btchk` binary in a temporary directory.
 //!
 //! Compiled into every test binary; not all helpers are used by each.
 #![allow(dead_code)]
@@ -224,17 +224,17 @@ impl Outcome {
     }
 }
 
-/// Run `torsum` with `cwd` as the working directory.
-pub fn torsum<I, S>(cwd: &Path, args: I) -> Outcome
+/// Run `btchk` with `cwd` as the working directory.
+pub fn btchk<I, S>(cwd: &Path, args: I) -> Outcome
 where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    let output = Command::new(env!("CARGO_BIN_EXE_torsum"))
+    let output = Command::new(env!("CARGO_BIN_EXE_btchk"))
         .args(args)
         .current_dir(cwd)
         .output()
-        .expect("failed to run torsum");
+        .expect("failed to run btchk");
     Outcome {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),

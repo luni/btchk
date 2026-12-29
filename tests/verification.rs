@@ -17,7 +17,7 @@ fn real_sample_verifies() {
     .unwrap();
     fs::copy("tests/data/real_sample.bin", dir.join("real_sample.bin")).unwrap();
 
-    let out = torsum(dir, ["real_sample.torrent", "--no-progress"]);
+    let out = btchk(dir, ["real_sample.torrent", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
     assert!(out.stdout.contains("Verification successful"));
 }
@@ -35,7 +35,7 @@ fn real_sample_verifies_from_other_cwd() {
 
     let other = tmpdir();
     let torrent = dir.join("real_sample.torrent");
-    let out = torsum(
+    let out = btchk(
         other.path(),
         [torrent.as_os_str(), "--no-progress".as_ref()],
     );
@@ -54,7 +54,7 @@ fn single_file_directory_override() {
     fs::create_dir(&alt).unwrap();
     fs::rename(&payload, alt.join("test.bin")).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "alt", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "alt", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
 }
 
@@ -67,7 +67,7 @@ fn single_file_exact_file_override() {
     let renamed = dir.join("renamed.bin");
     fs::rename(&payload, &renamed).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "renamed.bin", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "renamed.bin", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
 }
 
@@ -80,7 +80,7 @@ fn single_file_missing_override_used_exactly() {
     fs::remove_file(&payload).unwrap();
 
     // Missing override path is used exactly, not reinterpreted.
-    let out = torsum(dir, ["test.torrent", "nonexistent.bin", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "nonexistent.bin", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("nonexistent.bin"));
     assert!(out.stderr.contains("Verification failed"));
@@ -98,7 +98,7 @@ fn multi_file_root_override() {
     let moved = dir.join("moved_root");
     fs::rename(&root, &moved).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "moved_root", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "moved_root", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
 }
 
@@ -112,7 +112,7 @@ fn corrupted_file_reports_piece_and_hash() {
     data[0] ^= 0xFF;
     fs::write(&payload, &data).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("Error: Hash mismatch at piece 0"));
     assert!(out.stdout.contains("Potentially corrupted file: test.bin"));
@@ -127,7 +127,7 @@ fn missing_file_aborts_without_continue() {
     let dir = tmp.path();
     single_file_torrent_only(dir, "test.bin", 3 * PIECE, PIECE);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("The following files are missing"));
     assert!(out.stdout.contains("test.bin"));
@@ -146,7 +146,7 @@ fn missing_file_continues_and_skips_pieces() {
     ];
     multi_file(dir, "root", &entries, 4096);
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--continue-on-error"],
     );
@@ -168,7 +168,7 @@ fn truncated_file_supplies_zeros() {
     truncated.truncate(2000);
     fs::write(&payload, &truncated).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--continue-on-error"],
     );
@@ -187,7 +187,7 @@ fn oversized_file_fails_size_check_even_with_matching_hash() {
     bigger.extend_from_slice(&[0xEE; 100]);
     fs::write(&payload, &bigger).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("incorrect sizes"));
     // Piece data matches, so no hash mismatch.
@@ -213,7 +213,7 @@ fn cross_file_piece_blames_all_files() {
     bd[0] ^= 0xFF;
     fs::write(&b, &bd).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("spans multiple files"));
     assert!(out.stdout.contains("a.bin"));
@@ -229,7 +229,7 @@ fn continue_on_error_reports_file_once() {
     let (_, payload) = single_file(dir, "test.bin", &content, 4096);
     fs::write(&payload, vec![0x99u8; 3 * 4096]).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--continue-on-error"],
     );
@@ -246,7 +246,7 @@ fn empty_payload_torrent_verifies() {
     let dir = tmp.path();
     let (_, _payload) = single_file(dir, "empty.bin", &[], 4096);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
     assert!(out.stdout.contains("Verification successful"));
 }
@@ -257,7 +257,7 @@ fn missing_zero_length_file_is_reported() {
     let dir = tmp.path();
     single_file_torrent_only(dir, "empty.bin", 0, 4096);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("The following files are missing"));
 }
@@ -269,7 +269,7 @@ fn partial_final_piece_verifies() {
     let content = vec![0x33u8; 2 * 4096 + 111];
     single_file(dir, "test.bin", &content, 4096);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
 }
 
@@ -284,7 +284,7 @@ fn padding_entries_are_never_read() {
     ];
     multi_file(dir, "root", &entries, 4096);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
 }
 
@@ -295,7 +295,7 @@ fn directory_as_payload_is_not_a_regular_file() {
     single_file_torrent_only(dir, "test.bin", 4096, 4096);
     fs::create_dir(dir.join("test.bin")).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("not regular files"));
 }
@@ -303,10 +303,10 @@ fn directory_as_payload_is_not_a_regular_file() {
 #[test]
 fn usage_error_exits_2_and_help_exits_0() {
     let tmp = tmpdir();
-    let help = torsum(tmp.path(), ["--help"]);
+    let help = btchk(tmp.path(), ["--help"]);
     assert_eq!(help.code, 0);
 
-    let usage = torsum(tmp.path(), ["--definitely-not-a-flag"]);
+    let usage = btchk(tmp.path(), ["--definitely-not-a-flag"]);
     assert_eq!(usage.code, 2);
 }
 
@@ -321,7 +321,7 @@ fn mark_incomplete_never_swallows_positional_path() {
     std::fs::copy(&payload, other.join("a.bin")).unwrap();
 
     // PATH after the bare flag is still the path: verification runs there.
-    let out = torsum(
+    let out = btchk(
         tmp.path(),
         [
             torrent.to_str().unwrap(),
@@ -332,7 +332,7 @@ fn mark_incomplete_never_swallows_positional_path() {
     );
     assert_eq!(out.code, 0, "{}", out.stderr);
     // Prefix values only bind through the equals form.
-    let eq = torsum(
+    let eq = btchk(
         tmp.path(),
         [
             torrent.to_str().unwrap(),
@@ -346,7 +346,7 @@ fn mark_incomplete_never_swallows_positional_path() {
 #[test]
 fn missing_torrent_file_exits_1() {
     let tmp = tmpdir();
-    let out = torsum(tmp.path(), ["no_such.torrent", "--no-progress"]);
+    let out = btchk(tmp.path(), ["no_such.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("not found"));
 }
@@ -361,7 +361,7 @@ fn multibyte_torrent_name_does_not_panic() {
     let content = b"multibyte".to_vec();
     let (torrent, _payload) = single_file(tmp.path(), &name, &content, PIECE);
     // No --no-progress: the bar path is where the truncation happens.
-    let out = torsum(tmp.path(), [torrent.to_str().unwrap()]);
+    let out = btchk(tmp.path(), [torrent.to_str().unwrap()]);
     assert_eq!(out.code, 0, "stderr: {}", out.stderr);
 }
 
@@ -375,7 +375,7 @@ fn many_files_verify_with_bounded_handle_cache() {
         .collect();
     let (torrent, _root) = multi_file(tmp.path(), "data", &entries, PIECE);
     for mode in ["parallel", "mmap"] {
-        let out = torsum(
+        let out = btchk(
             tmp.path(),
             [
                 torrent.to_str().unwrap(),
@@ -402,7 +402,7 @@ fn unicode_paths_in_multi_file_torrent_verify() {
     ];
     let (torrent, _root) = multi_file(tmp.path(), "datenwurzel-ö", &entries, PIECE);
     for mode in ["parallel", "buffered"] {
-        let out = torsum(
+        let out = btchk(
             tmp.path(),
             [
                 torrent.to_str().unwrap(),

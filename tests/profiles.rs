@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{PIECE, single_file, tmpdir, torsum};
+use common::{PIECE, single_file, tmpdir, btchk};
 
 fn payload() -> Vec<u8> {
     vec![7u8; 100_000]
@@ -13,7 +13,7 @@ fn verify_with(args: &[&str]) -> common::Outcome {
     single_file(dir.path(), "file.bin", &payload(), PIECE);
     let mut full = vec!["test.torrent", "--no-progress"];
     full.extend_from_slice(args);
-    torsum(dir.path(), &full)
+    btchk(dir.path(), &full)
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn profile_corruption_still_detected() {
     let mut corrupted = content.clone();
     corrupted[500] ^= 0xff;
     std::fs::write(&payload_path, &corrupted).unwrap();
-    let outcome = torsum(
+    let outcome = btchk(
         dir.path(),
         ["test.torrent", "--no-progress", "--io-profile", "hdd"],
     );
@@ -101,7 +101,7 @@ fn profile_with_jobs_and_multi_file() {
     ];
     common::multi_file(dir.path(), "data", &entries, PIECE);
     for profile in ["hdd", "ssd", "balanced", "auto"] {
-        let outcome = torsum(
+        let outcome = btchk(
             dir.path(),
             [
                 "test.torrent",

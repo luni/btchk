@@ -21,7 +21,7 @@ fn mark_incomplete_renames_with_default_prefix() {
     let (_, payload) = single_file(dir, "test.bin", &b"data".repeat(10000), PIECE);
     corrupt(&payload, 0);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
     assert_eq!(out.code, 1);
     assert!(!payload.exists());
     assert!(dir.join("incomplete.test.bin").exists());
@@ -35,7 +35,7 @@ fn mark_incomplete_custom_prefix() {
     let (_, payload) = single_file(dir, "test.bin", &b"data".repeat(10000), PIECE);
     corrupt(&payload, 0);
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--mark-incomplete=BAD."],
     );
@@ -51,7 +51,7 @@ fn mark_incomplete_collision_gets_numbered_suffix() {
     fs::write(dir.join("incomplete.test.bin"), b"occupied").unwrap();
     corrupt(&payload, 0);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
     assert_eq!(out.code, 1);
     assert!(dir.join("incomplete.test.bin.1").exists());
     // The pre-existing file was never replaced.
@@ -67,7 +67,7 @@ fn already_marked_file_is_not_double_prefixed() {
     fs::rename(&payload, &marked).unwrap();
     corrupt(&marked, 5);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("already marked incomplete"));
     assert!(!dir.join("incomplete.incomplete.test.bin").exists());
@@ -80,7 +80,7 @@ fn size_mismatch_marks_file_incomplete() {
     let (_, payload) = single_file(dir, "test.bin", &b"data".repeat(10000), PIECE);
     fs::write(&payload, b"short").unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
     assert_eq!(out.code, 1);
     assert!(out.stdout.contains("incorrect sizes"));
     assert!(dir.join("incomplete.test.bin").exists());
@@ -95,7 +95,7 @@ fn dry_run_never_touches_files() {
     corrupt(&payload, 0);
     let corrupted = read(&payload);
 
-    let out = torsum(
+    let out = btchk(
         dir,
         [
             "test.torrent",
@@ -119,7 +119,7 @@ fn substituted_incomplete_file_verifies_and_restores() {
     let (_, payload) = single_file(dir, "test.bin", &b"data".repeat(10000), PIECE);
     fs::rename(&payload, dir.join("incomplete.test.bin")).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--restore-incomplete"],
     );
@@ -142,7 +142,7 @@ fn restore_only_after_global_success() {
     fs::rename(root.join("good.bin"), root.join("incomplete.good.bin")).unwrap();
     corrupt(&root.join("bad.bin"), 0);
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--restore-incomplete"],
     );
@@ -159,7 +159,7 @@ fn legitimate_incomplete_prefixed_torrent_name_survives() {
     // The torrent itself declares a file literally named "incomplete.x.bin".
     let (_, _payload) = single_file(dir, "incomplete.x.bin", &b"zz".repeat(2000), PIECE);
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--restore-incomplete"],
     );
@@ -176,7 +176,7 @@ fn custom_incomplete_prefix_resolves_and_restores() {
     let (_, payload) = single_file(dir, "test.bin", &b"data".repeat(10000), PIECE);
     fs::rename(&payload, dir.join("part.test.bin")).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         [
             "test.torrent",
@@ -198,7 +198,7 @@ fn default_prefix_is_fallback_after_custom() {
     fs::rename(&payload, dir.join("incomplete.test.bin")).unwrap();
 
     // Custom prefix configured, but the incomplete.* file is still found.
-    let out = torsum(
+    let out = btchk(
         dir,
         [
             "test.torrent",
@@ -225,7 +225,7 @@ fn zero_piece_repair_fixes_junk() {
     }
     fs::write(&payload, &data).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--overwrite-empty-pieces"],
     );
@@ -251,7 +251,7 @@ fn zero_repair_spanning_multiple_files() {
     bd[5] = 0x88;
     fs::write(root.join("b.bin"), &bd).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--overwrite-empty-pieces"],
     );
@@ -275,7 +275,7 @@ fn zero_repair_never_touches_padding() {
     ad[0] = 0x55;
     fs::write(root.join("a.bin"), &ad).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         ["test.torrent", "--no-progress", "--overwrite-empty-pieces"],
     );
@@ -295,7 +295,7 @@ fn zero_repair_dry_run_reports_but_changes_nothing() {
     data[1] = 0x11;
     fs::write(&payload, &data).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         [
             "test.torrent",
@@ -322,7 +322,7 @@ fn orphan_listing_and_deletion() {
     fs::create_dir(root.join("sub")).unwrap();
     fs::write(root.join("sub").join("deep.log"), b"deep").unwrap();
 
-    let list = torsum(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
+    let list = btchk(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
     assert!(list.ok(), "stdout={}", list.stdout);
     assert!(list.stdout.contains("Orphaned files detected"));
     assert!(list.stdout.contains("stray.txt"));
@@ -331,7 +331,7 @@ fn orphan_listing_and_deletion() {
     // Still present after listing.
     assert!(root.join("stray.txt").exists());
 
-    let del = torsum(dir, ["test.torrent", "--no-progress", "--delete-orphans"]);
+    let del = btchk(dir, ["test.torrent", "--no-progress", "--delete-orphans"]);
     assert!(del.ok(), "stdout={}", del.stdout);
     assert!(del.stdout.contains("Removed 2 orphaned files."));
     assert!(!root.join("stray.txt").exists());
@@ -347,7 +347,7 @@ fn orphan_delete_dry_run_keeps_files() {
     let (_, root) = multi_file(dir, "root", &entries, 4096);
     fs::write(root.join("stray.txt"), b"stray").unwrap();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         [
             "test.torrent",
@@ -371,7 +371,7 @@ fn orphan_mode_ignores_missing_payload() {
     ];
     multi_file(dir, "root", &entries, 4096);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
     assert!(out.stdout.contains("No orphaned files detected"));
 }
@@ -382,7 +382,7 @@ fn orphan_mode_rejects_single_file_torrent() {
     let dir = tmp.path();
     single_file(dir, "test.bin", b"data", 4096);
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
     assert_eq!(out.code, 1);
     assert!(
         out.stdout
@@ -398,7 +398,7 @@ fn orphan_mode_warns_when_root_missing() {
     let (_, root) = multi_file(dir, "root", &entries, 4096);
     fs::remove_dir_all(&root).unwrap_or_default();
 
-    let out = torsum(
+    let out = btchk(
         dir,
         [
             "test.torrent",
@@ -421,7 +421,7 @@ fn incomplete_variants_are_never_orphans() {
     fs::write(root.join("incomplete.a.bin.1"), b"older mark").unwrap();
     fs::write(root.join("incomplete.stray.bin"), b"not declared").unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
     assert!(out.ok(), "stdout={}", out.stdout);
     // Declared variants (incl. numbered mark collisions) are protected.
     assert!(!out.stdout.contains("incomplete.a.bin\n"));

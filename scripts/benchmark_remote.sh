@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive the torsum benchmark matrix on the dedicated host ONLY.
+# Drive the btchk benchmark matrix on the dedicated host ONLY.
 #
 #   scripts/benchmark_remote.sh root@192.168.178.177
 #
@@ -15,7 +15,7 @@ set -euo pipefail
 
 readonly EXPECTED_HOST="root@192.168.178.177"
 readonly ARCHIVE_COMMIT="4d932e579ddec68604e828511ac37e56aa0cc878" # python-legacy
-readonly REMOTE_PREFIX="torsum-bench"
+readonly REMOTE_PREFIX="btchk-bench"
 
 HOST="${1:-}"
 if [ "$HOST" != "$EXPECTED_HOST" ]; then
@@ -59,15 +59,15 @@ ssh "$HOST" 'uname -a; nproc; grep MemTotal /proc/meminfo; \
 # --- local musl build --------------------------------------------------------
 echo "== building static musl binaries"
 cargo build --release --locked --target x86_64-unknown-linux-musl \
-    --bin torsum --example benchmark_remote
+    --bin btchk --example benchmark_remote
 BIN="target/x86_64-unknown-linux-musl/release"
 HELPER="target/x86_64-unknown-linux-musl/release/examples/benchmark_remote"
-file "$BIN/torsum" "$HELPER" | tee "$LOCAL_OUT/linkage.txt"
-file "$BIN/torsum" | grep -q "static" \
-    || { echo "torsum is not statically linked" >&2; exit 1; }
-ldd "$BIN/torsum" 2>&1 | grep -qE "not a dynamic executable|statically linked" \
-    || { echo "torsum links against a dynamic loader" >&2; exit 1; }
-sha256sum "$BIN/torsum" "$HELPER" | tee "$LOCAL_OUT/checksums.txt"
+file "$BIN/btchk" "$HELPER" | tee "$LOCAL_OUT/linkage.txt"
+file "$BIN/btchk" | grep -q "static" \
+    || { echo "btchk is not statically linked" >&2; exit 1; }
+ldd "$BIN/btchk" 2>&1 | grep -qE "not a dynamic executable|statically linked" \
+    || { echo "btchk links against a dynamic loader" >&2; exit 1; }
+sha256sum "$BIN/btchk" "$HELPER" | tee "$LOCAL_OUT/checksums.txt"
 
 # --- python baseline bundle from the archive commit --------------------------
 echo "== bundling python baseline from $ARCHIVE_COMMIT"
@@ -91,7 +91,7 @@ echo "== staging on remote"
 RBASE="$(ssh "$HOST" "mktemp -d /root/${REMOTE_PREFIX}.XXXXXX")"
 RTMP="$(ssh "$HOST" "mktemp -d /tmp/${REMOTE_PREFIX}.XXXXXX")"
 echo "remote dirs: $RBASE $RTMP" | tee "$LOCAL_OUT/remotes.txt"
-scp -q "$BIN/torsum" "$HELPER" "$HOST":"$RBASE/"
+scp -q "$BIN/btchk" "$HELPER" "$HOST":"$RBASE/"
 scp -q "$PYWORK/pybundle.tar.gz" "$HOST":"$RBASE/"
 ssh "$HOST" "mkdir -p $RBASE/pybundle && tar -xzf $RBASE/pybundle.tar.gz -C $RBASE/pybundle"
 
@@ -102,14 +102,14 @@ cleanup() {
 }
 trap 'rm -rf "$PYWORK"; cleanup' EXIT
 
-ssh "$HOST" "chmod +x $RBASE/torsum $RBASE/benchmark_remote"
+ssh "$HOST" "chmod +x $RBASE/btchk $RBASE/benchmark_remote"
 ssh "$HOST" "$RBASE/benchmark_remote info --dir /root" | tee "$LOCAL_OUT/info.json"
 
 # --- smoke tests ---------------------------------------------------------------
 echo "== remote smoke tests"
 ssh "$HOST" "cd $RBASE && ./benchmark_remote gen --dir $RTMP/smoke --layout multi \
     --bytes 4000000 --files 2 --piece-length 1048576 >/dev/null && \
-    ./torsum $RTMP/smoke/pl-1048576/manifest.torrent $RTMP/smoke/data --no-progress && \
+    ./btchk $RTMP/smoke/pl-1048576/manifest.torrent $RTMP/smoke/data --no-progress && \
     PYTHONPATH=$RBASE/pybundle PYTHONNOUSERSITE=1 python3 -m check_by_torrent \
     $RTMP/smoke/pl-1048576/manifest.torrent $RTMP/smoke/data --no-progress && \
     rm -rf $RTMP/smoke"
@@ -134,7 +134,7 @@ for backing in tmpfs disk; do
         wdirs=$(ssh "$HOST" "ls -d $base/$layout/pl-*")
         ssh "$HOST" "$RBASE/benchmark_remote run \
             $(for d in $wdirs; do printf -- '--workload %s ' "$d"; done) \
-            --torsum $RBASE/torsum --python-bundle $RBASE/pybundle \
+            --btchk $RBASE/btchk --python-bundle $RBASE/pybundle \
             --modes $MODES --jobs $JOBS --reps $REPS \
             --out $base/$layout-results.jsonl"
         scp -q "$HOST":"$base/$layout-results.jsonl" "$RESULTS.$backing.$layout"

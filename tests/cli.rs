@@ -4,20 +4,20 @@
 
 mod common;
 
-use common::{tmpdir, torsum};
+use common::{tmpdir, btchk};
 
 #[test]
 fn completions_generate_without_positional() {
     let dir = tmpdir();
     for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
-        let outcome = torsum(dir.path(), ["--generate-completions", shell]);
+        let outcome = btchk(dir.path(), ["--generate-completions", shell]);
         assert_eq!(
             outcome.code, 0,
             "{shell} completions failed: stderr={}",
             outcome.stderr
         );
         assert!(
-            outcome.stdout.contains("torsum"),
+            outcome.stdout.contains("btchk"),
             "{shell} completions do not mention the binary name"
         );
     }
@@ -26,7 +26,7 @@ fn completions_generate_without_positional() {
 #[test]
 fn missing_positional_is_usage_error() {
     let dir = tmpdir();
-    let outcome = torsum(dir.path(), Vec::<&str>::new());
+    let outcome = btchk(dir.path(), Vec::<&str>::new());
     assert_eq!(
         outcome.code, 2,
         "expected usage error for missing positional, got code={} stdout={}",
@@ -38,6 +38,6 @@ fn missing_positional_is_usage_error() {
 #[test]
 fn invalid_shell_is_usage_error() {
     let dir = tmpdir();
-    let outcome = torsum(dir.path(), ["--generate-completions", "ksh"]);
+    let outcome = btchk(dir.path(), ["--generate-completions", "ksh"]);
     assert_eq!(outcome.code, 2);
 }

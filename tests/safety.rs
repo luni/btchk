@@ -23,7 +23,7 @@ fn trailing_bencode_data_is_rejected() {
     raw.extend_from_slice(b"trailing");
     fs::write(&torrent, &raw).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("Error:"));
 }
@@ -38,7 +38,7 @@ fn duplicate_dict_keys_are_rejected() {
         "dup.torrent",
         b"d4:infod4:name1:a4:name1:be6:lengthi1e12:piece lengthi4e6:pieces0:ee",
     );
-    let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+    let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("duplicate"));
 }
@@ -54,7 +54,7 @@ fn hash_count_mismatch_is_rejected() {
     data.extend_from_slice(b"ee");
     let torrent = write_raw(dir, "bad.torrent", &data);
 
-    let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+    let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("hashes"));
 }
@@ -68,7 +68,7 @@ fn v2_only_torrent_is_rejected_clearly() {
         "v2.torrent",
         b"d4:infod4:name1:x9:file treele12:meta versioni2eee",
     );
-    let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+    let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("v2-only"));
 }
@@ -82,7 +82,7 @@ fn negative_length_is_rejected() {
         "neg.torrent",
         b"d4:infod4:name1:x6:lengthi-5e12:piece lengthi4e6:pieces0:ee",
     );
-    let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+    let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("negative"));
 }
@@ -96,7 +96,7 @@ fn both_length_and_files_is_rejected() {
         "both.torrent",
         b"d4:infod4:name1:x6:lengthi1e5:filesld6:lengthi1e4:pathl1:fee12:piece lengthi4e6:pieces20:aaaaaaaaaaaaaaaaaaaaee",
     );
-    let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+    let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
     assert_eq!(out.code, 1);
 }
 
@@ -115,7 +115,7 @@ fn path_traversal_components_are_rejected() {
             "d4:infod4:name1:x5:filesld6:lengthi1e{path_list}ee12:piece lengthi4e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"
         );
         let torrent = write_raw(dir, &format!("{label}.torrent"), data.as_bytes());
-        let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+        let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
         assert_eq!(
             out.code, 1,
             "{label}: stdout={} stderr={}",
@@ -136,7 +136,7 @@ fn windows_device_and_colon_names_are_rejected() {
             component
         );
         let torrent = write_raw(dir, "dev.torrent", data.as_bytes());
-        let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+        let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
         assert_eq!(out.code, 1, "{component}");
         assert!(out.stderr.contains("unsafe"), "{component}: {}", out.stderr);
     }
@@ -149,7 +149,7 @@ fn invalid_utf8_name_is_rejected() {
     let mut data = Vec::new();
     data.extend_from_slice(b"d4:infod4:name1:\xff6:lengthi0e12:piece lengthi4e6:pieces0:ee");
     let torrent = write_raw(dir, "utf8.torrent", &data);
-    let out = torsum(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
+    let out = btchk(dir, [torrent.as_os_str(), "--no-progress".as_ref()]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("UTF-8"));
 }
@@ -167,7 +167,7 @@ fn symlink_escape_through_missing_path_is_rejected() {
     fs::create_dir(&root).unwrap();
     std::os::unix::fs::symlink(outside.path(), root.join("link")).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert_eq!(out.code, 1);
     assert!(out.stderr.contains("escapes"));
 }
@@ -183,7 +183,7 @@ fn symlinked_root_resolves_inside_boundary() {
     fs::rename(&root, &real).unwrap();
     std::os::unix::fs::symlink(&real, &root).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress"]);
     assert!(out.ok(), "stdout={} stderr={}", out.stdout, out.stderr);
 }
 
@@ -193,7 +193,7 @@ fn invalid_incomplete_prefix_is_rejected() {
     let dir = tmp.path();
     single_file(dir, "test.bin", b"data", 4096);
     for prefix in ["", "a/b", "a\\b"] {
-        let out = torsum(
+        let out = btchk(
             dir,
             [
                 "test.torrent",
@@ -221,7 +221,7 @@ fn oversized_file_is_marked_despite_matching_hash() {
     bigger.extend_from_slice(&[0u8; 512]);
     fs::write(&payload, &bigger).unwrap();
 
-    let out = torsum(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
+    let out = btchk(dir, ["test.torrent", "--no-progress", "--mark-incomplete"]);
     assert_eq!(out.code, 1);
     assert!(dir.join("incomplete.test.bin").exists());
 }
@@ -267,7 +267,7 @@ fn failed_rename_is_reported_and_fails() {
     // Make the containing directory read-only so rename fails for non-root.
     fs::set_permissions(&sub, fs::Permissions::from_mode(0o555)).unwrap();
 
-    let out = torsum(
+    let out = btchk(
         sub.as_path(),
         [
             "../t.torrent",
