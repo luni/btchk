@@ -26,6 +26,16 @@ RUST = os.environ.get('BTCHK_BIN', os.path.join(os.path.dirname(__file__), '..',
 # uv resolves the project path against each scenario's cwd; pin it absolute
 PYLEGACY = os.path.abspath(os.environ.get('PYLEGACY', '/tmp/pylegacy'))
 PY = ['uv', 'run', '--project', PYLEGACY, 'python', '-m', 'check_by_torrent']
+
+# preflight: a dead oracle (missing checkout, unsynced venv) must not look
+# like a product regression - it produces empty-output rc=2 "mismatches"
+for cmd, tag in (([RUST, '--version'], 'rust binary'),
+                 (PY + ['--help'], 'python oracle')):
+    probe = subprocess.run(cmd, capture_output=True)
+    if probe.returncode != 0:
+        sys.stderr.write(f'preflight failed: {tag} does not run '
+                         f'(rc={probe.returncode}); check PYLEGACY/BTCHK_BIN\n')
+        sys.exit(3)
 def enc(x):
     if isinstance(x, int): return b'i%de' % x
     if isinstance(x, bytes): return str(len(x)).encode() + b':' + x
