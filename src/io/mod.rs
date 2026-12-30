@@ -121,6 +121,11 @@ pub fn read_up_to(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize>
 /// FILE_FLAG_NO_BUFFERING at open time are possible follow-ups).
 #[cfg(target_os = "linux")]
 pub fn evict_cached(file: &File, offset: u64, len: u64) {
+    // POSIX: len == 0 means "to end of file", not an empty range - never
+    // let a caller evict more than they meant.
+    if len == 0 {
+        return;
+    }
     use std::os::unix::io::AsRawFd;
     unsafe {
         libc::posix_fadvise(
