@@ -96,6 +96,9 @@ fn multi_piece_file_verifies_across_all_engines() {
     for mode in ["buffered", "parallel", "mmap", "direct"] {
         let tmp = tmpdir();
         let dir = tmp.path();
+        if !common::mode_supported(dir, mode) {
+            continue;
+        }
         let content: Vec<u8> = (0..70000).map(|i| (i % 253) as u8).collect();
         let (torrent, _) = v2_torrent(dir, "test", &[V2Entry::file(&["f.bin"], content)], 16384);
         let out = btchk(

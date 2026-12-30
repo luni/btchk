@@ -8,30 +8,11 @@ use common::*;
 
 const MODES: &[&str] = &["buffered", "parallel", "mmap", "direct"];
 
-/// Probe whether an I/O mode works on this filesystem (e.g. O_DIRECT may be
-/// unsupported on tmpfs or non-Linux targets).
-fn mode_supported(dir: &std::path::Path, mode: &str) -> bool {
-    let (torrent, _) = single_file(dir, "probe.bin", b"probe-data", PIECE);
-    let out = btchk(
-        dir,
-        [
-            torrent.as_os_str(),
-            "--no-progress".as_ref(),
-            "--io-mode".as_ref(),
-            mode.as_ref(),
-        ],
-    );
-    if !out.ok() && out.stdout.contains("not supported") {
-        return false;
-    }
-    out.ok()
-}
-
 fn supported_modes(dir: &std::path::Path) -> Vec<&'static str> {
     MODES
         .iter()
         .copied()
-        .filter(|m| mode_supported(dir, m))
+        .filter(|m| common::mode_supported(dir, m))
         .collect()
 }
 

@@ -113,6 +113,26 @@ pub fn single_file(
 
 /// Single-file torrent without writing the payload.
 #[allow(dead_code)]
+/// Probe whether an I/O mode works on this filesystem: O_DIRECT may be
+/// unsupported on tmpfs and is Linux-only by design, so engine-matrix
+/// tests must detect support at runtime rather than assume the platform.
+pub fn mode_supported(dir: &Path, mode: &str) -> bool {
+    let (torrent, _) = single_file(dir, "probe.bin", b"probe-data", 16384);
+    let out = btchk(
+        dir,
+        [
+            torrent.as_os_str(),
+            "--no-progress".as_ref(),
+            "--io-mode".as_ref(),
+            mode.as_ref(),
+        ],
+    );
+    if !out.ok() && out.stdout.contains("not supported") {
+        return false;
+    }
+    out.ok()
+}
+
 pub fn single_file_torrent_only(
     dir: &Path,
     name: &str,
