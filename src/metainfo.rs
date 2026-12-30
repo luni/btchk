@@ -37,10 +37,6 @@ pub enum TorrentVersion {
 pub struct MetaInfo {
     pub version: TorrentVersion,
     pub name: String,
-    /// v2: the shared root directory stripped from all file components
-    /// when the tree is rooted; None for single-file and rootless trees.
-    /// Always None for v1 (its root is `name` by spec).
-    pub v2_root: Option<String>,
     pub piece_length: u64,
     pub piece_hashes: Vec<[u8; SHA1_LEN]>,
     pub files: Vec<FileSpec>,
@@ -173,7 +169,6 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     Ok(MetaInfo {
         version: TorrentVersion::V1,
         name,
-        v2_root: None,
         piece_length,
         piece_hashes,
         files,
@@ -292,25 +287,11 @@ fn parse_v2(
         });
     }
 
-    // Rooted trees share one leading directory component across all
-    // files - the v1 root-directory analog. Strip it so components are
-    // root-relative; verification re-joins it through v2_root.
-    let first = files[0].components.clone();
-    let rooted = files.len() > 1
-        && first.len() >= 2
-        && files
-            .iter()
-            .all(|f| f.components.len() >= 2 && f.components[0] == first[0])
-        || files.len() == 1 && first.len() >= 2;
-    let v2_root = if rooted {
-        let root_name = first[0].clone();
-        for file in &mut files {
-            file.components.remove(0);
-        }
-        Some(root_name)
-    } else {
-        None
-    };
+    // Real-world v2 layout follows the libtorrent model: the torrent
+    // name is the root directory and tree paths are relative to it.
+    // Components stay exactly as declared in the tree; the layout logic
+    // in build_context joins them under the name root. multi_file is
+    // factual here - shape-driven resolution happens in model.rs.
     let multi_file = files.len() > 1;
 
     check_path_conflicts(&files)?;
@@ -330,7 +311,6 @@ fn parse_v2(
     Ok(MetaInfo {
         version: TorrentVersion::V2,
         name,
-        v2_root,
         piece_length,
         piece_hashes: Vec::new(),
         files,

@@ -11,13 +11,25 @@ you seed or archive the data.
 
 ## Requirements
 
-- BitTorrent **v1** `.torrent` files only (SHA-1 piece hashes). v2-only
-  manifests are rejected.
+- BitTorrent **v1** and **v2** `.torrent` files. Pure v2 manifests
+  (BEP52, SHA-256 merkle trees) verify natively; hybrid torrents verify
+  through their v1 inventory. v2 piece layers are validated for
+  self-consistency at parse time, and malformed trees are rejected with
+  the same strictness as v1 metadata.
 - A manifest you trust: the flags below can rename or overwrite payload
   files, and `btchk` deliberately follows that metadata only after
   validating paths strictly.
 - Linux is the primary target. macOS and Windows build and verify with the
   buffered/parallel/mmap readers; `direct` (O_DIRECT) is Linux-only.
+
+### v2 layout notes
+
+v2 payload layout follows the libtorrent model real clients download
+into: the torrent name is the root directory and file-tree paths are
+relative to it, exactly like v1 multi-file torrents. Only a single file
+at the tree root resolves as a bare file next to the manifest. Orphan
+detection is available for name-rooted trees and refused for bare single
+files, mirroring the v1 rules.
 
 ## Installation
 

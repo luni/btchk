@@ -36,7 +36,7 @@ fn hand_built(
 }
 
 #[test]
-fn rooted_multi_file_strips_shared_root() {
+fn multi_file_components_stay_as_declared_in_tree() {
     let dir = common::tmpdir();
     let (torrent, _) = v2_torrent(
         dir.path(),
@@ -49,10 +49,11 @@ fn rooted_multi_file_strips_shared_root() {
     );
     let meta = parse(&torrent.raw).unwrap();
     assert_eq!(meta.version, TorrentVersion::V2);
-    assert_eq!(meta.v2_root.as_deref(), Some("root"));
     assert!(meta.multi_file);
-    assert_eq!(meta.files[0].components, ["a.bin"]);
-    assert_eq!(meta.files[1].components, ["sub", "b.bin"]);
+    // tree paths are authoritative and preserved verbatim - resolution
+    // under the torrent name happens later in build_context
+    assert_eq!(meta.files[0].components, ["root", "a.bin"]);
+    assert_eq!(meta.files[1].components, ["root", "sub", "b.bin"]);
     assert_eq!(meta.total_length, 300);
     assert!(meta.files.iter().all(|f| f.kind == EntryKind::Payload));
 }
@@ -67,7 +68,6 @@ fn single_file_at_top_stays_unrooted() {
         16384,
     );
     let meta = parse(&torrent.raw).unwrap();
-    assert_eq!(meta.v2_root, None);
     assert!(!meta.multi_file);
     assert_eq!(meta.files[0].components, ["file.bin"]);
 }
@@ -85,12 +85,11 @@ fn rootless_multi_file_is_unrooted() {
         16384,
     );
     let meta = parse(&torrent.raw).unwrap();
-    assert_eq!(meta.v2_root, None);
     assert!(meta.multi_file);
 }
 
 #[test]
-fn nested_single_file_is_rooted() {
+fn nested_single_file_keeps_full_tree_path() {
     let dir = common::tmpdir();
     let (torrent, _) = v2_torrent(
         dir.path(),
@@ -99,8 +98,7 @@ fn nested_single_file_is_rooted() {
         16384,
     );
     let meta = parse(&torrent.raw).unwrap();
-    assert_eq!(meta.v2_root.as_deref(), Some("dir"));
-    assert_eq!(meta.files[0].components, ["deep", "file.bin"]);
+    assert_eq!(meta.files[0].components, ["dir", "deep", "file.bin"]);
 }
 
 #[test]

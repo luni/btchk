@@ -85,25 +85,12 @@ pub fn build_context(
     let mut offset = 0u64;
 
     if meta.version == TorrentVersion::V2 {
-        // v2 paths are tree-authoritative. Rooted trees resolve inside
-        // their dedicated directory like v1 multi-file torrents; rootless
-        // trees and single files resolve directly against the target
-        // directory. Orphan scanning is confined to the rooted case.
-        if let Some(root_name) = meta.v2_root.clone() {
-            root = match alt_path {
-                Some(path) => path.to_path_buf(),
-                None => torrent_parent.join(&root_name),
-            };
-            if alt_path.is_none() {
-                let resolved_root = resolve_nonstrict(&root)?;
-                let resolved_parent = resolve_nonstrict(&torrent_parent)?;
-                if resolved_root != resolved_parent && !resolved_root.starts_with(&resolved_parent)
-                {
-                    return Err(BtchkError::PathEscape(root));
-                }
-            }
-            scan_root = Some(root.clone());
-        } else if meta.files.len() == 1 {
+        // Real-world v2 layout follows the libtorrent model: the torrent
+        // name is the root directory and tree paths are relative to it -
+        // exactly the v1 multi-file shape. Only a single file sitting at
+        // the tree root resolves as a bare file instead.
+        let bare_single = meta.files.len() == 1 && meta.files[0].components.len() == 1;
+        if bare_single {
             let spec = &meta.files[0];
             let filename = spec.components.last().cloned().unwrap_or_default();
             let declared = match alt_path {
@@ -135,13 +122,21 @@ pub fn build_context(
                 scan_root: None,
                 files,
             });
-        } else {
-            root = match alt_path {
-                Some(path) => path.to_path_buf(),
-                None => torrent_parent.clone(),
-            };
-            scan_root = None;
         }
+
+        root = match alt_path {
+            Some(path) => path.to_path_buf(),
+            None => torrent_parent.join(&meta.name),
+        };
+        // A metadata-derived root must stay inside the torrent's directory.
+        if alt_path.is_none() {
+            let resolved_root = resolve_nonstrict(&root)?;
+            let resolved_parent = resolve_nonstrict(&torrent_parent)?;
+            if resolved_root != resolved_parent && !resolved_root.starts_with(&resolved_parent) {
+                return Err(BtchkError::PathEscape(root));
+            }
+        }
+        scan_root = Some(root.clone());
         for spec in &meta.files {
             let declared = joined_path(&root, &spec.components);
             ensure_within_directory(&declared, &root)?;

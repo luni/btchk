@@ -294,6 +294,18 @@ pub fn tree_sort(node: &mut [(Vec<u8>, BVal)]) {
     }
 }
 
+/// Where v2 payloads resolve: under the torrent name for everything
+/// except a single file sitting at the tree root, matching the
+/// libtorrent layout model btchk implements.
+fn payload_base(dir: &Path, name: &str, entries: &[V2Entry]) -> PathBuf {
+    let bare_single = entries.len() == 1 && entries[0].components.len() == 1;
+    if bare_single {
+        dir.to_path_buf()
+    } else {
+        dir.join(name)
+    }
+}
+
 pub struct V2Torrent {
     pub torrent: PathBuf,
     /// Info pairs plus top-level extras, exposed for mutation tests.
@@ -335,7 +347,7 @@ pub fn v2_torrent(
             let path = entry
                 .components
                 .iter()
-                .fold(dir.to_path_buf(), |p, c| p.join(c));
+                .fold(payload_base(dir, name, entries), |p, c| p.join(c));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, &entry.content).unwrap();
             paths.push(path);

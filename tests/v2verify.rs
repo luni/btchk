@@ -136,7 +136,7 @@ fn rooted_multi_file_mixed_sizes() {
 }
 
 #[test]
-fn rootless_tree_verifies() {
+fn flat_multi_file_tree_verifies() {
     let tmp = tmpdir();
     let dir = tmp.path();
     let (torrent, _) = v2_torrent(
@@ -149,7 +149,11 @@ fn rootless_tree_verifies() {
         16384,
     );
     let out = btchk(dir, [torrent.torrent.as_os_str(), "--no-progress".as_ref()]);
-    assert_eq!(out.code, 0, "rootless must verify: {}", out.stderr);
+    assert_eq!(
+        out.code, 0,
+        "flat multi-file tree must verify: {}",
+        out.stderr
+    );
 }
 
 #[test]
@@ -301,8 +305,8 @@ fn orphan_scan_works_for_rooted_v2() {
         &[V2Entry::file(&["root", "f.bin"], vec![1u8; 100])],
         16384,
     );
-    // plant an orphan inside the payload root
-    std::fs::write(dir.join("root").join("stray.bin"), b"stray").unwrap();
+    // plant an orphan inside the payload root (the torrent name dir)
+    std::fs::write(dir.join("test").join("stray.bin"), b"stray").unwrap();
     let out = btchk(
         dir,
         [
@@ -319,10 +323,9 @@ fn orphan_scan_works_for_rooted_v2() {
 }
 
 #[test]
-fn orphan_scan_refused_for_rootless_v2() {
-    // scan safety: rootless payloads share their directory with whatever
-    // else lives there, so scanning must refuse rather than risk
-    // flagging sibling downloads as orphans
+fn orphan_scan_refused_for_bare_single_file_v2() {
+    // same rule as v1: a bare single file has no dedicated directory to
+    // scan, and scanning its parent would flag unrelated siblings
     let tmp = tmpdir();
     let dir = tmp.path();
     let (torrent, _) = v2_torrent(

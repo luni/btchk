@@ -1,5 +1,6 @@
-//! v2 payload layout resolution: tree-authoritative paths, rooted
-//! stripping and scan-root gating for orphan-scan safety.
+//! v2 payload layout resolution following the libtorrent model: the
+//! torrent name is the root directory and tree paths are relative to
+//! it. Only a single file at the tree root resolves as a bare file.
 
 mod common;
 
@@ -17,33 +18,91 @@ fn context(
 }
 
 #[test]
-fn rooted_tree_resolves_inside_root_dir() {
+fn multi_file_tree_resolves_under_torrent_name() {
     let dir = common::tmpdir();
     let (torrent, _) = v2_torrent(
         dir.path(),
         "test",
         &[
-            V2Entry::file(&["root", "a.bin"], vec![1u8; 10]),
-            V2Entry::file(&["root", "sub", "b.bin"], vec![2u8; 10]),
+            V2Entry::file(&["a.bin"], vec![1u8; 10]),
+            V2Entry::file(&["sub", "b.bin"], vec![2u8; 10]),
         ],
         16384,
     );
     let ctx = context(&torrent.raw, &torrent.torrent, None);
-    assert_eq!(ctx.root, dir.path().join("root"));
-    assert_eq!(ctx.scan_root, Some(dir.path().join("root")));
+    assert_eq!(ctx.root, dir.path().join("test"));
+    assert_eq!(ctx.scan_root, Some(dir.path().join("test")));
     assert_eq!(
         ctx.files[0].declared_path,
-        dir.path().join("root").join("a.bin")
+        dir.path().join("test").join("a.bin")
     );
     assert_eq!(
         ctx.files[1].declared_path,
-        dir.path().join("root").join("sub").join("b.bin")
+        dir.path().join("test").join("sub").join("b.bin")
     );
 }
 
 #[test]
-fn rootless_tree_resolves_against_parent_without_scan_root() {
+fn tree_directory_components_resolve_below_the_name_root() {
+    // a tree shaped {outer: {file}} resolves as <name>/outer/file:
+    // directories inside the tree are plain subdirectories, never the
+    // root itself - libtorrent resolves the same way
     let dir = common::tmpdir();
+    let (torrent, _) = v2_torrent(
+        dir.path(),
+        "test",
+        &[
+            V2Entry::file(&["outer", "a.bin"], vec![1u8; 10]),
+            V2Entry::file(&["outer", "b.bin"], vec![2u8; 10]),
+        ],
+        16384,
+    );
+    let ctx = context(&torrent.raw, &torrent.torrent, None);
+    assert_eq!(ctx.root, dir.path().join("test"));
+    assert_eq!(
+        ctx.files[0].declared_path,
+        dir.path().join("test").join("outer").join("a.bin")
+    );
+}
+
+#[test]
+fn single_file_at_tree_root_resolves_bare() {
+    let dir = common::tmpdir();
+    let (torrent, _) = v2_torrent(
+        dir.path(),
+        "test",
+        &[V2Entry::file(&["real.bin"], vec![1u8; 10])],
+        16384,
+    );
+    let ctx = context(&torrent.raw, &torrent.torrent, None);
+    // the tree filename is authoritative, not the torrent name
+    assert_eq!(ctx.files[0].declared_path, dir.path().join("real.bin"));
+    assert_eq!(ctx.scan_root, None);
+}
+
+#[test]
+fn nested_single_file_resolves_under_name() {
+    let dir = common::tmpdir();
+    let (torrent, _) = v2_torrent(
+        dir.path(),
+        "test",
+        &[V2Entry::file(&["iso", "image.bin"], vec![1u8; 10])],
+        16384,
+    );
+    let ctx = context(&torrent.raw, &torrent.torrent, None);
+    assert_eq!(ctx.root, dir.path().join("test"));
+    assert_eq!(ctx.scan_root, Some(dir.path().join("test")));
+    assert_eq!(
+        ctx.files[0].declared_path,
+        dir.path().join("test").join("iso").join("image.bin")
+    );
+}
+
+#[test]
+fn alt_path_replaces_root_for_multifile_trees() {
+    let dir = common::tmpdir();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
     let (torrent, _) = v2_torrent(
         dir.path(),
         "test",
@@ -53,61 +112,9 @@ fn rootless_tree_resolves_against_parent_without_scan_root() {
         ],
         16384,
     );
-    let ctx = context(&torrent.raw, &torrent.torrent, None);
-    assert_eq!(ctx.root, dir.path());
-    // cross-deletion guard: scanning the parent would flag sibling
-    // downloads, so orphan mode must stay unavailable
-    assert_eq!(ctx.scan_root, None);
-    assert_eq!(ctx.files[0].declared_path, dir.path().join("a.bin"));
-}
-
-#[test]
-fn single_file_resolves_by_tree_filename_not_torrent_name() {
-    let dir = common::tmpdir();
-    // torrent name says "test" but the tree filename is authoritative
-    let (torrent, _) = v2_torrent(
-        dir.path(),
-        "test",
-        &[V2Entry::file(&["real.bin"], vec![1u8; 10])],
-        16384,
-    );
-    let ctx = context(&torrent.raw, &torrent.torrent, None);
-    assert_eq!(ctx.files[0].declared_path, dir.path().join("real.bin"));
-    assert_eq!(ctx.scan_root, None);
-}
-
-#[test]
-fn alt_path_replaces_root_for_rooted_trees() {
-    let dir = common::tmpdir();
-    let elsewhere = dir.path().join("elsewhere");
-    std::fs::create_dir_all(&elsewhere).unwrap();
-    let (torrent, _) = v2_torrent(
-        dir.path(),
-        "test",
-        &[V2Entry::file(&["root", "a.bin"], vec![1u8; 10])],
-        16384,
-    );
     let ctx = context(&torrent.raw, &torrent.torrent, Some(&elsewhere));
     assert_eq!(ctx.root, elsewhere);
     assert_eq!(ctx.files[0].declared_path, elsewhere.join("a.bin"));
-}
-
-#[test]
-fn nested_single_file_scans_its_dedicated_dir() {
-    let dir = common::tmpdir();
-    let (torrent, _) = v2_torrent(
-        dir.path(),
-        "test",
-        &[V2Entry::file(&["iso", "image.bin"], vec![1u8; 10])],
-        16384,
-    );
-    let ctx = context(&torrent.raw, &torrent.torrent, None);
-    assert_eq!(ctx.root, dir.path().join("iso"));
-    assert_eq!(ctx.scan_root, Some(dir.path().join("iso")));
-    assert_eq!(
-        ctx.files[0].declared_path,
-        dir.path().join("iso").join("image.bin")
-    );
 }
 
 #[test]
