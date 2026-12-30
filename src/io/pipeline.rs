@@ -13,7 +13,7 @@ use std::thread::{self, JoinHandle};
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use super::{Digest, EngineInput, PieceEngine};
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 use crate::layout::{Contribution, FileSpan, contributions_at};
 
 /// One unit of hashing work sent to a worker.
@@ -100,13 +100,13 @@ impl Dispatcher {
                         self.stash(result);
                     }
                     if !alive() {
-                        return Err(TorsumError::Operation(
+                        return Err(BtchkError::Operation(
                             "reader workers terminated unexpectedly".into(),
                         ));
                     }
                 }
                 Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
-                    return Err(TorsumError::Operation(
+                    return Err(BtchkError::Operation(
                         "reader workers terminated unexpectedly".into(),
                     ));
                 }
@@ -140,7 +140,7 @@ impl Dispatcher {
                         self.recv_stash(res_rx, alive)?;
                     }
                     Err(crossbeam_channel::TrySendError::Disconnected(_)) => {
-                        return Err(TorsumError::Operation(
+                        return Err(BtchkError::Operation(
                             "reader workers terminated unexpectedly".into(),
                         ));
                     }

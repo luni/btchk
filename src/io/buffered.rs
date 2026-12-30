@@ -11,7 +11,7 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use super::pipeline::{Dispatcher, PieceResult, Task};
 use super::{Digest, EngineInput, FileCache, PieceEngine, PieceHasher, WorkerContext, read_up_to};
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 use crate::layout::Contribution;
 
 const CHUNK: usize = 1 << 20;
@@ -23,7 +23,7 @@ enum WMsg {
     Piece,
     Data { buf: Vec<u8>, len: usize },
     Zeros { len: u64 },
-    Fail { index: usize, error: TorsumError },
+    Fail { index: usize, error: BtchkError },
     End { index: usize },
 }
 
@@ -169,7 +169,7 @@ fn reader_thread(
     let mut cache = FileCache::new(HANDLE_CACHE_LIMIT);
     'outer: while let Ok(task) = task_rx.recv() {
         let worker = &worker_txs[task.index % worker_txs.len()];
-        let fail = |error: TorsumError| {
+        let fail = |error: BtchkError| {
             let _ = worker.send(WMsg::Fail {
                 index: task.index,
                 error,
@@ -232,7 +232,7 @@ fn reader_thread(
                     }
                     Err(source) => {
                         let _ = pool_tx.send(buf);
-                        fail(TorsumError::read(&path, source));
+                        fail(BtchkError::read(&path, source));
                         continue 'outer;
                     }
                 }

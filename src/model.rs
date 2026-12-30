@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 use crate::metainfo::{EntryKind, MetaInfo};
 use crate::paths::{ensure_within_directory, joined_path, path_is_directory, resolve_nonstrict};
 
@@ -87,7 +87,7 @@ pub fn build_context(
             let resolved_root = resolve_nonstrict(&root)?;
             let resolved_parent = resolve_nonstrict(&torrent_parent)?;
             if resolved_root != resolved_parent && !resolved_root.starts_with(&resolved_parent) {
-                return Err(TorsumError::PathEscape(root));
+                return Err(BtchkError::PathEscape(root));
             }
         }
         for spec in &meta.files {
@@ -103,7 +103,7 @@ pub fn build_context(
             });
             offset = offset
                 .checked_add(spec.length)
-                .ok_or_else(|| TorsumError::invalid_info("file offset overflow"))?;
+                .ok_or_else(|| BtchkError::invalid_info("file offset overflow"))?;
         }
     } else {
         let spec = &meta.files[0];

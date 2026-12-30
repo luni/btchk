@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::bencode::{self, Value};
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 use crate::paths::decode_path_component;
 
 pub const SHA1_LEN: usize = 20;
@@ -35,15 +35,15 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     let root = match bencode::decode(data)? {
         Value::Dict(dict) => dict,
         _ => {
-            return Err(TorsumError::invalid_info(
+            return Err(BtchkError::invalid_info(
                 "top-level value is not a dictionary",
             ));
         }
     };
     let info = match get(&root, b"info") {
         Some(Value::Dict(dict)) => dict,
-        Some(_) => return Err(TorsumError::invalid_info("'info' is not a dictionary")),
-        None => return Err(TorsumError::invalid_info("missing 'info' dictionary")),
+        Some(_) => return Err(BtchkError::invalid_info("'info' is not a dictionary")),
+        None => return Err(BtchkError::invalid_info("missing 'info' dictionary")),
     };
 
     let v2_only = matches!(get(info, b"meta version"), Some(Value::Integer(2)))
@@ -51,14 +51,14 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
 
     let name = match get(info, b"name") {
         Some(Value::Bytes(bytes)) => decode_path_component(bytes, "torrent name")?,
-        Some(_) => return Err(TorsumError::invalid_info("invalid torrent name")),
-        None => return Err(TorsumError::invalid_info("missing torrent name")),
+        Some(_) => return Err(BtchkError::invalid_info("invalid torrent name")),
+        None => return Err(BtchkError::invalid_info("missing torrent name")),
     };
 
     // v2-only torrents lack a v1 file inventory; hybrids still carry
     // 'length' or 'files' and continue through v1 validation below.
     if v2_only && get(info, b"length").is_none() && get(info, b"files").is_none() {
-        return Err(TorsumError::invalid_info(
+        return Err(BtchkError::invalid_info(
             "BitTorrent v2-only torrents are not supported",
         ));
     }
@@ -66,26 +66,26 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     let piece_length = match get(info, b"piece length") {
         Some(Value::Integer(value)) if *value > 0 => *value as u64,
         Some(Value::Integer(_)) => {
-            return Err(TorsumError::invalid_info("piece length must be positive"));
+            return Err(BtchkError::invalid_info("piece length must be positive"));
         }
-        Some(_) => return Err(TorsumError::invalid_info("invalid piece length")),
-        None => return Err(TorsumError::invalid_info("missing piece length")),
+        Some(_) => return Err(BtchkError::invalid_info("invalid piece length")),
+        None => return Err(BtchkError::invalid_info("missing piece length")),
     };
 
     let pieces = match get(info, b"pieces") {
         Some(Value::Bytes(bytes)) => bytes,
-        Some(_) => return Err(TorsumError::invalid_info("invalid 'pieces' field")),
+        Some(_) => return Err(BtchkError::invalid_info("invalid 'pieces' field")),
         None => {
             if v2_only {
-                return Err(TorsumError::invalid_info(
+                return Err(BtchkError::invalid_info(
                     "BitTorrent v2-only torrents are not supported",
                 ));
             }
-            return Err(TorsumError::invalid_info("missing 'pieces' field"));
+            return Err(BtchkError::invalid_info("missing 'pieces' field"));
         }
     };
     if pieces.len() % SHA1_LEN != 0 {
-        return Err(TorsumError::invalid_info(
+        return Err(BtchkError::invalid_info(
             "'pieces' length is not a multiple of 20",
         ));
     }
@@ -99,7 +99,7 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     let has_files = get(info, b"files").is_some();
     let has_length = get(info, b"length").is_some();
     if has_files && has_length {
-        return Err(TorsumError::invalid_info(
+        return Err(BtchkError::invalid_info(
             "both 'length' and 'files' are present",
         ));
     }
@@ -108,9 +108,9 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
         let entries = match get(info, b"files") {
             Some(Value::List(list)) if !list.is_empty() => list,
             Some(Value::List(_)) => {
-                return Err(TorsumError::invalid_info("'files' list is empty"));
+                return Err(BtchkError::invalid_info("'files' list is empty"));
             }
-            _ => return Err(TorsumError::invalid_info("'files' is not a list")),
+            _ => return Err(BtchkError::invalid_info("'files' is not a list")),
         };
         (parse_file_list(entries)?, true)
     } else if has_length {
@@ -124,11 +124,11 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
             false,
         )
     } else if v2_only {
-        return Err(TorsumError::invalid_info(
+        return Err(BtchkError::invalid_info(
             "BitTorrent v2-only torrents are not supported",
         ));
     } else {
-        return Err(TorsumError::invalid_info("missing 'length' or 'files'"));
+        return Err(BtchkError::invalid_info("missing 'length' or 'files'"));
     };
 
     check_path_conflicts(&files)?;
@@ -138,11 +138,11 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     for file in &files {
         total_length = total_length
             .checked_add(file.length)
-            .ok_or_else(|| TorsumError::invalid_info("total length overflow"))?;
+            .ok_or_else(|| BtchkError::invalid_info("total length overflow"))?;
         if file.kind == EntryKind::Payload {
             display_length = display_length
                 .checked_add(file.length)
-                .ok_or_else(|| TorsumError::invalid_info("total length overflow"))?;
+                .ok_or_else(|| BtchkError::invalid_info("total length overflow"))?;
         }
     }
 
@@ -150,14 +150,14 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     // piece_size` per piece; the largest value is bounded by
     // total_length + piece_length, so that sum must not overflow.
     if total_length.checked_add(piece_length).is_none() {
-        return Err(TorsumError::invalid_info(
+        return Err(BtchkError::invalid_info(
             "total length too large for piece arithmetic",
         ));
     }
 
     let expected_pieces = total_length.div_ceil(piece_length);
     if piece_hashes.len() as u64 != expected_pieces {
-        return Err(TorsumError::invalid_info(format!(
+        return Err(BtchkError::invalid_info(format!(
             "'pieces' contains {} hashes but {} are required",
             piece_hashes.len(),
             expected_pieces
@@ -182,10 +182,8 @@ fn get<'a>(dict: &'a BTreeMap<Vec<u8>, Value>, key: &[u8]) -> Option<&'a Value> 
 fn validated_length(value: Option<&Value>, description: &str) -> Result<u64> {
     match value {
         Some(Value::Integer(v)) if *v >= 0 => Ok(*v as u64),
-        Some(Value::Integer(_)) => {
-            Err(TorsumError::invalid_info(format!("negative {description}")))
-        }
-        _ => Err(TorsumError::invalid_info(format!("invalid {description}"))),
+        Some(Value::Integer(_)) => Err(BtchkError::invalid_info(format!("negative {description}"))),
+        _ => Err(BtchkError::invalid_info(format!("invalid {description}"))),
     }
 }
 
@@ -203,7 +201,7 @@ fn parse_file_list(entries: &[Value]) -> Result<Vec<FileSpec>> {
     let mut files = Vec::with_capacity(entries.len());
     for (index, entry) in entries.iter().enumerate() {
         let Value::Dict(dict) = entry else {
-            return Err(TorsumError::invalid_info(format!(
+            return Err(BtchkError::invalid_info(format!(
                 "file entry {index} is not a dictionary"
             )));
         };
@@ -211,7 +209,7 @@ fn parse_file_list(entries: &[Value]) -> Result<Vec<FileSpec>> {
         let path = match dict.get(b"path".as_slice()) {
             Some(Value::List(parts)) if !parts.is_empty() => parts,
             _ => {
-                return Err(TorsumError::invalid_info(format!(
+                return Err(BtchkError::invalid_info(format!(
                     "invalid file path in entry {index}"
                 )));
             }
@@ -223,7 +221,7 @@ fn parse_file_list(entries: &[Value]) -> Result<Vec<FileSpec>> {
                     components.push(decode_path_component(bytes, "file path component")?)
                 }
                 _ => {
-                    return Err(TorsumError::invalid_info(format!(
+                    return Err(BtchkError::invalid_info(format!(
                         "invalid file path component in entry {index}"
                     )));
                 }
@@ -277,13 +275,13 @@ fn check_conflicts_in<'a>(
             if kind_a == EntryKind::Padding && kind_b == EntryKind::Padding {
                 continue;
             }
-            return Err(TorsumError::invalid_info(format!(
+            return Err(BtchkError::invalid_info(format!(
                 "conflicting {what}file path: {}",
                 b.join("/")
             )));
         }
         if b.starts_with(a) {
-            return Err(TorsumError::invalid_info(format!(
+            return Err(BtchkError::invalid_info(format!(
                 "file path {} conflicts with {}directory {}",
                 b.join("/"),
                 what,

@@ -3,10 +3,10 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-pub type Result<T> = std::result::Result<T, TorsumError>;
+pub type Result<T> = std::result::Result<T, BtchkError>;
 
 #[derive(Debug, Error)]
-pub enum TorsumError {
+pub enum BtchkError {
     #[error("torrent file not found: {0}")]
     TorrentNotFound(PathBuf),
     #[error("unable to read torrent file {path}: {source}")]
@@ -39,7 +39,7 @@ pub enum TorsumError {
     Operation(String),
 }
 
-impl TorsumError {
+impl BtchkError {
     pub fn invalid_info(message: impl Into<String>) -> Self {
         Self::InvalidTorrentInfo(message.into())
     }

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 
 const MAX_DEPTH: usize = 128;
 
@@ -16,7 +16,7 @@ pub fn decode(input: &[u8]) -> Result<Value> {
     let mut parser = Parser { input, pos: 0 };
     let value = parser.value(0)?;
     if parser.pos != input.len() {
-        return Err(TorsumError::InvalidBencode(format!(
+        return Err(BtchkError::InvalidBencode(format!(
             "trailing data at byte {}",
             parser.pos
         )));
@@ -32,7 +32,7 @@ struct Parser<'a> {
 impl<'a> Parser<'a> {
     fn value(&mut self, depth: usize) -> Result<Value> {
         if depth > MAX_DEPTH {
-            return Err(TorsumError::InvalidBencode(
+            return Err(BtchkError::InvalidBencode(
                 "maximum nesting exceeded".into(),
             ));
         }
@@ -41,13 +41,11 @@ impl<'a> Parser<'a> {
             Some(b'l') => self.list(depth),
             Some(b'd') => self.dict(depth),
             Some(b'0'..=b'9') => self.bytes(),
-            Some(byte) => Err(TorsumError::InvalidBencode(format!(
+            Some(byte) => Err(BtchkError::InvalidBencode(format!(
                 "unexpected byte {byte:#04x} at offset {}",
                 self.pos
             ))),
-            None => Err(TorsumError::InvalidBencode(
-                "unexpected end of input".into(),
-            )),
+            None => Err(BtchkError::InvalidBencode("unexpected end of input".into())),
         }
     }
 
@@ -61,31 +59,31 @@ impl<'a> Parser<'a> {
         while let Some(byte) = self.peek() {
             if byte == b'e' {
                 let text = std::str::from_utf8(&self.input[start..self.pos])
-                    .map_err(|_| TorsumError::InvalidBencode("non-ASCII integer".into()))?;
+                    .map_err(|_| BtchkError::InvalidBencode("non-ASCII integer".into()))?;
                 if text.is_empty()
                     || text == "-0"
                     || (text.len() > 1 && text.starts_with('0'))
                     || (text.len() > 2 && text.starts_with("-0"))
                 {
-                    return Err(TorsumError::InvalidBencode(format!(
+                    return Err(BtchkError::InvalidBencode(format!(
                         "non-canonical integer at offset {start}"
                     )));
                 }
                 let value = text.parse::<i64>().map_err(|_| {
-                    TorsumError::InvalidBencode(format!("integer overflow at offset {start}"))
+                    BtchkError::InvalidBencode(format!("integer overflow at offset {start}"))
                 })?;
                 self.pos += 1;
                 return Ok(Value::Integer(value));
             }
             if !(byte.is_ascii_digit() || byte == b'-' && self.pos == start) {
-                return Err(TorsumError::InvalidBencode(format!(
+                return Err(BtchkError::InvalidBencode(format!(
                     "invalid integer byte {byte:#04x} at offset {}",
                     self.pos
                 )));
             }
             self.pos += 1;
         }
-        Err(TorsumError::InvalidBencode(format!(
+        Err(BtchkError::InvalidBencode(format!(
             "unterminated integer at offset {start}"
         )))
     }
@@ -96,27 +94,27 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         if self.peek() != Some(b':') {
-            return Err(TorsumError::InvalidBencode(format!(
+            return Err(BtchkError::InvalidBencode(format!(
                 "missing byte-string length terminator at offset {start}"
             )));
         }
         let text = std::str::from_utf8(&self.input[start..self.pos])
-            .map_err(|_| TorsumError::InvalidBencode("invalid byte-string length".into()))?;
+            .map_err(|_| BtchkError::InvalidBencode("invalid byte-string length".into()))?;
         if text.is_empty() || (text.len() > 1 && text.starts_with('0')) {
-            return Err(TorsumError::InvalidBencode(format!(
+            return Err(BtchkError::InvalidBencode(format!(
                 "non-canonical byte-string length at offset {start}"
             )));
         }
         let len = text.parse::<usize>().map_err(|_| {
-            TorsumError::InvalidBencode(format!("byte-string length overflow at offset {start}"))
+            BtchkError::InvalidBencode(format!("byte-string length overflow at offset {start}"))
         })?;
         self.pos += 1;
         let end = self
             .pos
             .checked_add(len)
-            .ok_or_else(|| TorsumError::InvalidBencode("byte-string length overflow".into()))?;
+            .ok_or_else(|| BtchkError::InvalidBencode("byte-string length overflow".into()))?;
         if end > self.input.len() {
-            return Err(TorsumError::InvalidBencode(format!(
+            return Err(BtchkError::InvalidBencode(format!(
                 "byte-string at offset {start} extends beyond input"
             )));
         }
@@ -135,7 +133,7 @@ impl<'a> Parser<'a> {
                     return Ok(Value::List(values));
                 }
                 Some(_) => values.push(self.value(depth + 1)?),
-                None => return Err(TorsumError::InvalidBencode("unterminated list".into())),
+                None => return Err(BtchkError::InvalidBencode("unterminated list".into())),
             }
         }
     }
@@ -155,7 +153,7 @@ impl<'a> Parser<'a> {
                         _ => unreachable!(),
                     };
                     if values.contains_key(&key) {
-                        return Err(TorsumError::InvalidBencode(format!(
+                        return Err(BtchkError::InvalidBencode(format!(
                             "duplicate dictionary key at offset {}",
                             self.pos
                         )));
@@ -164,15 +162,13 @@ impl<'a> Parser<'a> {
                     values.insert(key, value);
                 }
                 Some(byte) => {
-                    return Err(TorsumError::InvalidBencode(format!(
+                    return Err(BtchkError::InvalidBencode(format!(
                         "non-string dictionary key {byte:#04x} at offset {}",
                         self.pos
                     )));
                 }
                 None => {
-                    return Err(TorsumError::InvalidBencode(
-                        "unterminated dictionary".into(),
-                    ));
+                    return Err(BtchkError::InvalidBencode("unterminated dictionary".into()));
                 }
             }
         }

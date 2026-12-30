@@ -3,20 +3,20 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 
 const MAX_SYMLINK_DEPTH: usize = 40;
 
 pub fn decode_path_component(value: &[u8], description: &str) -> Result<String> {
     let component = String::from_utf8(value.to_vec())
-        .map_err(|_| TorsumError::invalid_info(format!("invalid UTF-8 in {description}")))?;
+        .map_err(|_| BtchkError::invalid_info(format!("invalid UTF-8 in {description}")))?;
     validate_path_component(&component, description)?;
     Ok(component)
 }
 
 pub fn validate_path_component(component: &str, description: &str) -> Result<()> {
     if is_unsafe_path_component(component) {
-        return Err(TorsumError::invalid_info(format!(
+        return Err(BtchkError::invalid_info(format!(
             "unsafe {description}: {component:?}"
         )));
     }
@@ -64,7 +64,7 @@ pub fn resolve_nonstrict(path: &Path) -> Result<PathBuf> {
         path.to_path_buf()
     } else {
         std::env::current_dir()
-            .map_err(|source| TorsumError::PathResolve {
+            .map_err(|source| BtchkError::PathResolve {
                 path: path.to_path_buf(),
                 source,
             })?
@@ -75,7 +75,7 @@ pub fn resolve_nonstrict(path: &Path) -> Result<PathBuf> {
 
 fn resolve_components(path: &Path, depth: usize) -> Result<PathBuf> {
     if depth > MAX_SYMLINK_DEPTH {
-        return Err(TorsumError::PathResolve {
+        return Err(BtchkError::PathResolve {
             path: path.to_path_buf(),
             source: io::Error::other("too many symbolic links"),
         });
@@ -95,7 +95,7 @@ fn resolve_components(path: &Path, depth: usize) -> Result<PathBuf> {
                 match fs::symlink_metadata(&candidate) {
                     Ok(metadata) if metadata.file_type().is_symlink() => {
                         let target = fs::read_link(&candidate).map_err(|source| {
-                            TorsumError::PathResolve {
+                            BtchkError::PathResolve {
                                 path: candidate.clone(),
                                 source,
                             }
@@ -112,7 +112,7 @@ fn resolve_components(path: &Path, depth: usize) -> Result<PathBuf> {
                         resolved = candidate;
                     }
                     Err(source) => {
-                        return Err(TorsumError::PathResolve {
+                        return Err(BtchkError::PathResolve {
                             path: candidate,
                             source,
                         });
@@ -128,24 +128,23 @@ pub fn ensure_within_directory(path: &Path, directory: &Path) -> Result<()> {
     let resolved_path = resolve_nonstrict(path)?;
     let resolved_directory = resolve_nonstrict(directory)?;
     if resolved_path != resolved_directory && !resolved_path.starts_with(&resolved_directory) {
-        return Err(TorsumError::PathEscape(path.to_path_buf()));
+        return Err(BtchkError::PathEscape(path.to_path_buf()));
     }
     Ok(())
 }
 
 pub fn path_exists(path: &Path) -> Result<bool> {
-    path.try_exists()
-        .map_err(|source| TorsumError::PathResolve {
-            path: path.to_path_buf(),
-            source,
-        })
+    path.try_exists().map_err(|source| BtchkError::PathResolve {
+        path: path.to_path_buf(),
+        source,
+    })
 }
 
 pub fn path_is_regular_file(path: &Path) -> Result<bool> {
     match fs::metadata(path) {
         Ok(metadata) => Ok(metadata.is_file()),
         Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(source) => Err(TorsumError::PathResolve {
+        Err(source) => Err(BtchkError::PathResolve {
             path: path.to_path_buf(),
             source,
         }),
@@ -156,7 +155,7 @@ pub fn path_is_directory(path: &Path) -> Result<bool> {
     match fs::metadata(path) {
         Ok(metadata) => Ok(metadata.is_dir()),
         Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(source) => Err(TorsumError::PathResolve {
+        Err(source) => Err(BtchkError::PathResolve {
             path: path.to_path_buf(),
             source,
         }),
@@ -173,7 +172,7 @@ pub fn lexical_key(path: &Path) -> String {
 pub fn file_name(path: &Path) -> Result<&str> {
     path.file_name()
         .and_then(OsStr::to_str)
-        .ok_or_else(|| TorsumError::invalid_info(format!("invalid file name: {path:?}")))
+        .ok_or_else(|| BtchkError::invalid_info(format!("invalid file name: {path:?}")))
 }
 
 #[cfg(test)]

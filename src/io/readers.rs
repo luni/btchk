@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use super::pipeline::{PieceWorker, Task, WorkerPool};
 use super::{Digest, EngineInput, PieceEngine, PieceHasher, WorkerContext, read_up_to};
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 use crate::layout::Contribution;
 
 const CHUNK: usize = 1 << 20;
@@ -69,7 +69,7 @@ fn feed_positioned(
     while remaining > 0 {
         let want = remaining.min(buf.len() as u64) as usize;
         let got = read_up_to(handle, &mut buf[..want], off)
-            .map_err(|source| TorsumError::read(path, source))?;
+            .map_err(|source| BtchkError::read(path, source))?;
         hasher.feed(&buf[..got]);
         off += got as u64;
         remaining -= got as u64;
@@ -162,7 +162,7 @@ fn feed_mapped(
 ) -> Result<()> {
     let file_len = handle
         .metadata()
-        .map_err(|source| TorsumError::read(path, source))?
+        .map_err(|source| BtchkError::read(path, source))?
         .len();
     let mut off = offset;
     let mut remaining = len;
@@ -188,12 +188,12 @@ fn feed_mapped(
         }
         .map_err(|source| {
             if super::is_unsupported(&source) {
-                TorsumError::Unsupported(format!(
+                BtchkError::Unsupported(format!(
                     "memory mapping is not supported for {}: {source}",
                     path.display()
                 ))
             } else {
-                TorsumError::read(path, source)
+                BtchkError::read(path, source)
             }
         })?;
         hasher.feed(&map[prefix..prefix + want as usize]);
@@ -250,7 +250,7 @@ impl DirectEngine {
 
     #[cfg(not(target_os = "linux"))]
     pub fn new(_jobs: usize, _input: &EngineInput<'_>) -> Result<Self> {
-        Err(TorsumError::Unsupported(
+        Err(BtchkError::Unsupported(
             "direct I/O is only supported on Linux".into(),
         ))
     }
@@ -298,12 +298,12 @@ fn feed_direct(
         )
         .map_err(|source| {
             if super::is_unsupported(&source) {
-                TorsumError::Unsupported(format!(
+                BtchkError::Unsupported(format!(
                     "direct I/O is not supported for {}: {source}",
                     path.display()
                 ))
             } else {
-                TorsumError::read(path, source)
+                BtchkError::read(path, source)
             }
         })?;
         let available = got.saturating_sub(head as usize);
@@ -361,11 +361,11 @@ struct AlignedBuf {
 impl AlignedBuf {
     fn new(size: usize, align: usize) -> Result<Self> {
         let layout = std::alloc::Layout::from_size_align(size, align)
-            .map_err(|e| TorsumError::Operation(format!("invalid buffer layout: {e}")))?;
+            .map_err(|e| BtchkError::Operation(format!("invalid buffer layout: {e}")))?;
         // SAFETY: layout is valid and size is non-zero.
         let ptr = unsafe { std::alloc::alloc_zeroed(layout) };
         let ptr = std::ptr::NonNull::new(ptr)
-            .ok_or_else(|| TorsumError::Operation("aligned buffer allocation failed".into()))?;
+            .ok_or_else(|| BtchkError::Operation("aligned buffer allocation failed".into()))?;
         Ok(Self { ptr, layout })
     }
 

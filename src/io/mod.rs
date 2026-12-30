@@ -10,7 +10,7 @@ use std::sync::Arc;
 use sha1::{Digest as _, Sha1};
 
 use crate::cli::IoMode;
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 use crate::layout::Contribution;
 use crate::metainfo::{EntryKind, SHA1_LEN};
 use crate::model::{FileState, PayloadFile, ResolvedFile};
@@ -177,7 +177,7 @@ impl FileCache {
                     self.files.remove(&oldest);
                 }
             }
-            let file = File::open(path).map_err(|source| TorsumError::read(path, source))?;
+            let file = File::open(path).map_err(|source| BtchkError::read(path, source))?;
             self.files.insert(path.to_path_buf(), file);
             self.order.push_back(path.to_path_buf());
         }
@@ -229,12 +229,12 @@ impl SharedFileCache {
         }
         let file = Arc::new(open_with_flags(path, self.flags).map_err(|source| {
             if self.flags != 0 && is_unsupported(&source) {
-                TorsumError::Unsupported(format!(
+                BtchkError::Unsupported(format!(
                     "requested I/O mode is not supported for {}: {source}",
                     path.display()
                 ))
             } else {
-                TorsumError::read(path, source)
+                BtchkError::read(path, source)
             }
         })?);
         while inner.files.len() >= SHARED_HANDLE_CACHE_LIMIT {

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use sha1::{Digest, Sha1};
 
 use crate::cli::IoMode;
-use crate::error::{Result, TorsumError};
+use crate::error::{BtchkError, Result};
 use crate::io::{EngineInput, FileCache, build_engine, read_up_to};
 use crate::layout::{Contribution, FileSpan, PieceCursor, physical_length, piece_length_at};
 use crate::metainfo::{EntryKind, SHA1_LEN, parse_metainfo};
@@ -80,9 +80,9 @@ pub struct VerificationReport {
 /// Load and validate the torrent, then build the verification context.
 pub fn prepare(torrent_path: &Path, alt_path: Option<&Path>) -> Result<TorrentContext> {
     if !torrent_path.is_file() {
-        return Err(TorsumError::TorrentNotFound(torrent_path.to_path_buf()));
+        return Err(BtchkError::TorrentNotFound(torrent_path.to_path_buf()));
     }
-    let data = fs::read(torrent_path).map_err(|source| TorsumError::TorrentRead {
+    let data = fs::read(torrent_path).map_err(|source| BtchkError::TorrentRead {
         path: torrent_path.to_path_buf(),
         source,
     })?;
@@ -437,7 +437,7 @@ pub fn validate_incomplete_prefix(prefix: &str) -> Result<()> {
         || prefix == "."
         || prefix == ".."
     {
-        return Err(TorsumError::InvalidIncompletePrefix);
+        return Err(BtchkError::InvalidIncompletePrefix);
     }
     Ok(())
 }
@@ -503,7 +503,7 @@ fn resolve_payload_files(
                 ensure_within_directory(&candidate, &parent)?;
                 if let Some(&other) = declared.get(candidate.as_path()) {
                     if other != file.index {
-                        return Err(TorsumError::Operation(format!(
+                        return Err(BtchkError::Operation(format!(
                             "ambiguous incomplete-file mapping: {} aliases declared file {}",
                             candidate.display(),
                             ctx.files[other].declared_path.display()
@@ -608,7 +608,7 @@ fn feed_file_range(
     while done < len {
         let want = ((len - done) as usize).min(chunk.len());
         let got = read_up_to(handle, &mut chunk[..want], offset + done)
-            .map_err(|source| TorsumError::read(path, source))?;
+            .map_err(|source| BtchkError::read(path, source))?;
         if got == 0 {
             // Truncated file: the unread remainder contributes zeros.
             feed_zeros(hasher, len - done, zeros);

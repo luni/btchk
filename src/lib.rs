@@ -16,6 +16,6 @@ pub mod repair;
 pub mod verify;
 
 pub use cli::{CliOptions, IoMode};
-pub use error::{Result, TorsumError};
+pub use error::{BtchkError, Result};
 pub use profile::IoProfile;
 pub use verify::{VerificationOptions, VerificationReport, verify_torrent};
