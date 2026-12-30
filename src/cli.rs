@@ -17,7 +17,8 @@ pub enum IoMode {
     Buffered,
     /// Independent positioned reads across worker threads.
     Parallel,
-    /// Memory-mapped reads with bounded windows.
+    /// Memory-mapped reads with bounded windows (portability fallback -
+    /// slowest engine in benchmarks on every storage tier).
     Mmap,
     /// Experimental Linux O_DIRECT reads into aligned bounce buffers.
     Direct,
