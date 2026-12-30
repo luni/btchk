@@ -77,3 +77,14 @@ impl Reporter for BarReporter {
         self.bar.finish_and_clear();
     }
 }
+
+/// Discards everything: `--json` runs carry their result in the document
+/// emitted at the end, so human progress and messages have no audience.
+pub struct SinkReporter;
+
+impl Reporter for SinkReporter {
+    fn message(&mut self, _msg: &str) {}
+    fn advance(&mut self, _bytes: u64) {}
+    fn set_current_file(&mut self, _name: &str) {}
+    fn finish(&mut self) {}
+}

@@ -131,6 +131,20 @@ paths are validated to stay inside the download directory, symlinks and
 special files are never written through, and renames never replace an
 existing file.
 
+## Machine-readable output and automation
+
+`--json` replaces human stdout with a single versioned JSON document:
+torrent geometry, per-piece counts, indices of mismatched pieces,
+missing/size-mismatched/marked files and - in orphan mode - the orphan
+scan result. Diagnostics stay on stderr. Failures before verification
+(missing or malformed torrent) produce an error document instead, so
+automation always gets structured output on stdout. The schema is
+versioned (`"schema": 1`) and evolves additively within a version.
+
+```bash
+btchk release.torrent /data --json | jq '.result.success'
+```
+
 ## Exit codes
 
 | code | meaning |

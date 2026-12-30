@@ -69,6 +69,12 @@ pub struct VerificationReport {
     pub marked_files: Vec<PathBuf>,
     pub logical_bytes: u64,
     pub physical_bytes: u64,
+    /// Indices of pieces whose digest mismatched, in piece order.
+    pub mismatched_pieces: Vec<usize>,
+    /// (path, expected size, actual size) from the initial size check.
+    pub size_mismatched_files: Vec<(PathBuf, u64, u64)>,
+    /// Structured orphan scan outcome; only present in orphan mode.
+    pub orphans: Option<crate::orphans::OrphanReport>,
 }
 
 /// Load and validate the torrent, then build the verification context.
@@ -97,7 +103,7 @@ pub fn verify_prepared(
 
     if options.list_orphans || options.delete_orphans {
         let prefixes = incomplete_prefixes(&effective_lookup_prefix(options));
-        let ok = orphans::run_orphan_mode(
+        let (ok, orphan_report) = orphans::run_orphan_mode(
             ctx,
             &ctx.torrent_path,
             options.delete_orphans,
@@ -106,6 +112,7 @@ pub fn verify_prepared(
             reporter,
         )?;
         report.success = ok;
+        report.orphans = Some(orphan_report);
         return Ok(report);
     }
 
@@ -164,6 +171,12 @@ pub fn verify_prepared(
     let skipped: HashSet<usize> = missing.iter().chain(&nonregular).copied().collect();
 
     let size_mismatches = collect_size_mismatches(ctx, &resolved, &skipped);
+    report.size_mismatched_files = size_mismatches
+        .iter()
+        .map(|(index, expected, actual)| {
+            (resolved[*index].declared_path.clone(), *expected, *actual)
+        })
+        .collect();
     if !size_mismatches.is_empty() {
         reporter.message("\nError: The following files have incorrect sizes:");
         for (index, expected, actual) in &size_mismatches {
@@ -335,6 +348,7 @@ pub fn verify_prepared(
             reporter,
         );
         report.pieces_mismatched += 1;
+        report.mismatched_pieces.push(index);
         failed = true;
         if !options.continue_on_error {
             break;

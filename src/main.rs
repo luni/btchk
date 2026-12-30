@@ -3,8 +3,8 @@ use std::process::ExitCode;
 use clap::Parser;
 
 use btchk::cli::Cli;
-use btchk::progress::{BarReporter, PlainReporter, Reporter};
-use btchk::verify;
+use btchk::progress::{BarReporter, PlainReporter, Reporter, SinkReporter};
+use btchk::{jsonout, verify};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -19,13 +19,15 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> ExitCode {
+    let json = cli.json;
     let cli = cli.into_options();
 
     if !cli.torrent_file.exists() {
-        eprintln!(
-            "Error: Torrent file '{}' not found",
-            cli.torrent_file.display()
-        );
+        let msg = format!("Torrent file '{}' not found", cli.torrent_file.display());
+        eprintln!("Error: {msg}");
+        if json {
+            jsonout::print(&jsonout::error_document(&msg));
+        }
         return ExitCode::from(1);
     }
     if cli.options.delete_orphans && !cli.options.list_orphans {
@@ -39,11 +41,16 @@ fn run(cli: Cli) -> ExitCode {
         Err(e) => {
             eprintln!("Error: {e}");
             eprintln!("Verification failed");
+            if json {
+                jsonout::print(&jsonout::error_document(&e.to_string()));
+            }
             return ExitCode::from(1);
         }
     };
 
-    let mut reporter: Box<dyn Reporter> = if orphan_mode || cli.no_progress {
+    let mut reporter: Box<dyn Reporter> = if json {
+        Box::new(SinkReporter)
+    } else if orphan_mode || cli.no_progress {
         Box::new(PlainReporter::new())
     } else {
         // Byte-slicing a multi-byte UTF-8 name mid-character would
@@ -53,9 +60,20 @@ fn run(cli: Cli) -> ExitCode {
         Box::new(BarReporter::new(ctx.meta.display_length, &desc))
     };
 
-    match verify::verify_prepared(&ctx, &cli.options, reporter.as_mut()) {
+    let outcome = verify::verify_prepared(&ctx, &cli.options, reporter.as_mut());
+    if json {
+        match &outcome {
+            Ok(report) => jsonout::print(&jsonout::verification_document(
+                &cli.torrent_file,
+                &ctx.meta,
+                report,
+            )),
+            Err(e) => jsonout::print(&jsonout::error_document(&e.to_string())),
+        }
+    }
+    match outcome {
         Ok(report) if report.success => {
-            if !orphan_mode {
+            if !orphan_mode && !json {
                 println!("Verification successful");
             }
             ExitCode::SUCCESS

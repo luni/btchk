@@ -33,10 +33,10 @@ pub fn run_orphan_mode(
     dry_run: bool,
     prefixes: &[String],
     reporter: &mut dyn Reporter,
-) -> Result<bool> {
+) -> Result<(bool, OrphanReport)> {
     if !ctx.meta.multi_file {
         reporter.message("\nError: Orphan detection is only available for multi-file torrents.");
-        return Ok(false);
+        return Ok((false, OrphanReport::default()));
     }
     let root = &ctx.root;
     if !root.exists() {
@@ -44,20 +44,20 @@ pub fn run_orphan_mode(
             "\nWarning: Target folder '{}' does not exist; skipping orphan detection.",
             root.display()
         ));
-        return Ok(false);
+        return Ok((false, OrphanReport::default()));
     }
     if !root.is_dir() {
         reporter.message(&format!(
             "\nWarning: Target path '{}' is not a directory; skipping orphan detection.",
             root.display()
         ));
-        return Ok(false);
+        return Ok((false, OrphanReport::default()));
     }
 
     let protected = protected_paths(ctx, torrent_path, prefixes);
-    let report = scan(root, &protected, prefixes, reporter)?;
+    let mut report = scan(root, &protected, prefixes, reporter)?;
     if !report.complete {
-        return Ok(false);
+        return Ok((false, report));
     }
 
     if report.orphans.is_empty() {
@@ -77,6 +77,8 @@ pub fn run_orphan_mode(
 
     if delete && !report.orphans.is_empty() {
         let (deleted, failed) = delete_orphans(&report.orphans, dry_run, reporter);
+        report.deleted = deleted;
+        report.failed = failed;
         let suffix = if deleted == 1 { "" } else { "s" };
         if dry_run {
             reporter.message(&format!(
@@ -86,10 +88,10 @@ pub fn run_orphan_mode(
             reporter.message(&format!("Removed {deleted} orphaned file{suffix}."));
         }
         if failed > 0 {
-            return Ok(false);
+            return Ok((false, report));
         }
     }
-    Ok(true)
+    Ok((true, report))
 }
 
 /// Resolved paths that must never be reported as orphans: declared payload

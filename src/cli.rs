@@ -77,6 +77,10 @@ pub struct Cli {
     /// Number of worker threads for reading and hashing
     #[arg(long, value_parser = clap::value_parser!(u32).range(1..=MAX_JOBS as i64))]
     pub jobs: Option<u32>,
+    /// Emit the verification result as a versioned JSON document on stdout
+    /// instead of human output (diagnostics stay on stderr)
+    #[arg(long)]
+    pub json: bool,
     /// Reader implementation
     #[arg(long, value_enum, default_value_t = IoMode::Auto)]
     pub io_mode: IoMode,

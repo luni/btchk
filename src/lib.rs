@@ -4,6 +4,7 @@ pub mod bencode;
 pub mod cli;
 pub mod error;
 pub mod io;
+pub mod jsonout;
 pub mod layout;
 pub mod metainfo;
 pub mod model;
