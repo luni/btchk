@@ -8,6 +8,9 @@ use std::sync::Arc;
 
 use super::pipeline::{PieceWorker, Task, WorkerPool};
 use super::{Digest, EngineInput, PieceEngine, PieceHasher, WorkerContext, read_up_to};
+
+/// See buffered.rs: zero is the deliberately-invalid unwired width.
+const WIDTH_UNWIRED: usize = 0;
 use crate::error::{BtchkError, Result};
 use crate::layout::Contribution;
 
@@ -29,7 +32,7 @@ impl PositionedEngine {
             move || {
                 Ok(Box::new(PositionedWorker {
                     ctx: ctx.clone(),
-                    hasher: PieceHasher::new(),
+                    hasher: PieceHasher::new(input.version),
                     buf: vec![0u8; CHUNK],
                 }) as Box<dyn PieceWorker>)
             }
@@ -108,7 +111,7 @@ impl PieceWorker for PositionedWorker {
                 &path,
             )?;
         }
-        Ok(self.hasher.finish())
+        Ok(self.hasher.finish(WIDTH_UNWIRED))
     }
 }
 
@@ -130,7 +133,7 @@ impl MmapEngine {
             move || {
                 Ok(Box::new(MmapWorker {
                     ctx: ctx.clone(),
-                    hasher: PieceHasher::new(),
+                    hasher: PieceHasher::new(input.version),
                 }) as Box<dyn PieceWorker>)
             }
         })?;
@@ -222,7 +225,7 @@ impl PieceWorker for MmapWorker {
             let path = file.path.clone();
             feed_mapped(&mut self.hasher, &handle, c.file_offset, c.len, &path)?;
         }
-        Ok(self.hasher.finish())
+        Ok(self.hasher.finish(WIDTH_UNWIRED))
     }
 }
 
@@ -240,7 +243,7 @@ impl DirectEngine {
             move || {
                 Ok(Box::new(DirectWorker {
                     ctx: ctx.clone(),
-                    hasher: PieceHasher::new(),
+                    hasher: PieceHasher::new(input.version),
                     bounce: AlignedBuf::new(1 << 20, PAGE as usize)?,
                 }) as Box<dyn PieceWorker>)
             }
@@ -346,7 +349,7 @@ impl PieceWorker for DirectWorker {
                 &path,
             )?;
         }
-        Ok(self.hasher.finish())
+        Ok(self.hasher.finish(WIDTH_UNWIRED))
     }
 }
 

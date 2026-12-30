@@ -253,6 +253,7 @@ pub fn verify_prepared(
             piece_length: ctx.meta.piece_length,
             total_length: ctx.meta.total_length,
             total_pieces,
+            version: ctx.meta.version,
         },
     )?;
 
@@ -288,6 +289,11 @@ pub fn verify_prepared(
         }
 
         let digest = engine.digest(index, &contributions)?;
+        // v2 never reaches this loop - the guard at entry rejects it -
+        // so the engine can only produce v1 digests here.
+        let crate::io::Digest::V1(digest) = digest else {
+            unreachable!("v2 verification is guarded at entry")
+        };
         if digest == *expected {
             report.pieces_verified += 1;
             continue;

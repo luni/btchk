@@ -19,7 +19,27 @@ mod buffered;
 mod pipeline;
 mod readers;
 
-pub type Digest = [u8; SHA1_LEN];
+/// Piece digest: SHA-1 for v1, SHA-256 merkle root for v2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Digest {
+    V1([u8; SHA1_LEN]),
+    V2([u8; crate::merkle::HASH_LEN]),
+}
+
+/// v1 comparisons read naturally: `digest == *expected` against the
+/// torrent's piece hash entries. Cross-version equality is always false,
+/// which is correct - a v1 hash can never satisfy a v2 reference.
+impl PartialEq<[u8; SHA1_LEN]> for Digest {
+    fn eq(&self, other: &[u8; SHA1_LEN]) -> bool {
+        matches!(self, Digest::V1(d) if d == other)
+    }
+}
+
+impl PartialEq<[u8; crate::merkle::HASH_LEN]> for Digest {
+    fn eq(&self, other: &[u8; crate::merkle::HASH_LEN]) -> bool {
+        matches!(self, Digest::V2(d) if d == other)
+    }
+}
 
 /// Reads and hashes piece `index` in dispatch order; commits results in
 /// piece order. `quiesce` pauses all readers so the coordinator can mutate
@@ -39,6 +59,7 @@ pub struct EngineInput<'a> {
     pub piece_length: u64,
     pub total_length: u64,
     pub total_pieces: usize,
+    pub version: crate::metainfo::TorrentVersion,
 }
 
 /// Build the engine for an I/O mode. Unsupported modes fail explicitly.
@@ -278,46 +299,77 @@ fn is_unsupported(err: &io::Error) -> bool {
 }
 
 /// SHA-1 state plus reusable scratch shared by worker implementations.
+enum HasherCore {
+    V1(Sha1),
+    V2(crate::merkle::MerkleHasher),
+}
+
+/// Piece-level hasher hiding the version difference: flat SHA-1 for v1,
+/// SHA-256 merkle trees for v2. Feeding is identical either way - the
+/// versions diverge only at finish, where v2 pads zero leaves up to the
+/// piece's tree width instead of hashing them as data.
 pub struct PieceHasher {
-    hasher: Sha1,
+    core: HasherCore,
     zeros: Vec<u8>,
 }
 
 impl PieceHasher {
-    pub fn new() -> Self {
+    pub fn new(version: crate::metainfo::TorrentVersion) -> Self {
+        let core = match version {
+            crate::metainfo::TorrentVersion::V1 => HasherCore::V1(Sha1::new()),
+            crate::metainfo::TorrentVersion::V2 => {
+                HasherCore::V2(crate::merkle::MerkleHasher::new())
+            }
+        };
         Self {
-            hasher: Sha1::new(),
+            core,
             zeros: vec![0u8; 1 << 20],
         }
     }
 
+    /// Feed zero bytes as data. Unreadable or truncated ranges hash as
+    /// zeros in both versions - the digest mismatches either way, which
+    /// is the correct outcome for content that cannot be read.
     pub fn feed_zeros(&mut self, mut len: u64) {
         while len > 0 {
             let take = len.min(self.zeros.len() as u64) as usize;
-            self.hasher.update(&self.zeros[..take]);
+            let zeros = &self.zeros[..take];
+            match &mut self.core {
+                HasherCore::V1(hasher) => hasher.update(zeros),
+                HasherCore::V2(merkle) => merkle.feed(zeros),
+            }
             len -= take as u64;
         }
     }
 
     pub fn feed(&mut self, data: &[u8]) {
-        self.hasher.update(data);
+        match &mut self.core {
+            HasherCore::V1(hasher) => hasher.update(data),
+            HasherCore::V2(merkle) => merkle.feed(data),
+        }
     }
 
     /// Drop any partial piece state so the next hash starts empty.
     /// Called at the start of every piece: a piece that failed mid-way
     /// must not leak bytes into the next digest.
     pub fn reset(&mut self) {
-        self.hasher = Sha1::new();
+        match &mut self.core {
+            HasherCore::V1(hasher) => *hasher = Sha1::new(),
+            HasherCore::V2(merkle) => merkle.reset(),
+        }
     }
 
-    pub fn finish(&mut self) -> Digest {
-        self.hasher.finalize_reset().into()
-    }
-}
-
-impl Default for PieceHasher {
-    fn default() -> Self {
-        Self::new()
+    /// Complete the piece. `width` is the v2 leaf width of the piece's
+    /// tree (piece width for pieces of big files, the file's own width
+    /// for small files) and is ignored for v1, where no padding exists.
+    pub fn finish(&mut self, width: usize) -> Digest {
+        match &mut self.core {
+            HasherCore::V1(hasher) => {
+                let _ = width;
+                Digest::V1(hasher.finalize_reset().into())
+            }
+            HasherCore::V2(merkle) => Digest::V2(merkle.finish(width)),
+        }
     }
 }
 
@@ -327,6 +379,7 @@ pub struct WorkerContext {
     cache: SharedFileCache,
     pub piece_length: u64,
     pub total_length: u64,
+    pub version: crate::metainfo::TorrentVersion,
 }
 
 /// Per-file worker view: identity plus how to feed its bytes.
@@ -353,6 +406,7 @@ impl WorkerContext {
             cache: SharedFileCache::new(custom_flags),
             piece_length: input.piece_length,
             total_length: input.total_length,
+            version: input.version,
         })
     }
 
@@ -371,5 +425,59 @@ impl WorkerContext {
         let file = &self.files[file_index];
         file.kind == EntryKind::Payload
             && matches!(file.state, FileState::Present | FileState::Substituted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metainfo::TorrentVersion;
+
+    #[test]
+    fn v1_hasher_matches_raw_sha1() {
+        let data = b"piece content for the reference comparison";
+        let mut hasher = PieceHasher::new(TorrentVersion::V1);
+        hasher.feed(data);
+        let Digest::V1(digest) = hasher.finish(0) else {
+            panic!("v1 hasher must produce v1 digests");
+        };
+        let mut reference = Sha1::new();
+        reference.update(data);
+        let expected: [u8; SHA1_LEN] = reference.finalize().into();
+        assert_eq!(digest, expected);
+    }
+
+    #[test]
+    fn v2_hasher_matches_raw_merkle() {
+        let data = vec![7u8; 40000];
+        let mut hasher = PieceHasher::new(TorrentVersion::V2);
+        hasher.feed(&data);
+        let width = crate::merkle::piece_width(65536);
+        let Digest::V2(digest) = hasher.finish(width) else {
+            panic!("v2 hasher must produce v2 digests");
+        };
+        let mut reference = crate::merkle::MerkleHasher::new();
+        reference.feed(&data);
+        assert_eq!(digest, reference.finish(width));
+    }
+
+    #[test]
+    fn reset_clears_partial_state_in_both_versions() {
+        for version in [TorrentVersion::V1, TorrentVersion::V2] {
+            let mut hasher = PieceHasher::new(version);
+            hasher.feed(b"garbage that must not leak");
+            hasher.reset();
+            hasher.feed(b"real");
+            let clean = {
+                let mut h = PieceHasher::new(version);
+                h.feed(b"real");
+                h
+            };
+            let width = 4;
+            assert_eq!(hasher.finish(width), {
+                let mut c = clean;
+                c.finish(width)
+            });
+        }
     }
 }

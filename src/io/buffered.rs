@@ -11,6 +11,12 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use super::pipeline::{Dispatcher, PieceResult, Task};
 use super::{Digest, EngineInput, FileCache, PieceEngine, PieceHasher, WorkerContext, read_up_to};
+
+/// Width zero is invalid for merkle trees - if v2 verification ever
+/// dispatches before the integration wires real widths through, the
+/// merkle assertions fire instead of silently computing wrong roots.
+/// v1 ignores the width parameter entirely.
+const WIDTH_UNWIRED: usize = 0;
 use crate::error::{BtchkError, Result};
 use crate::layout::Contribution;
 
@@ -63,9 +69,10 @@ impl BufferedEngine {
             let rtx = res_tx.clone();
             let ptx = pool_tx.clone();
             let live = live.clone();
+            let version = input.version;
             workers.push(thread::spawn(move || {
                 let _guard = WorkerGuard(live);
-                hash_worker(wrx, rtx, ptx);
+                hash_worker(wrx, rtx, ptx, version);
             }));
         }
 
@@ -252,13 +259,18 @@ fn reader_thread(
 }
 
 /// Hashing worker: feeds messages in order, returns buffers to the pool.
-fn hash_worker(wrx: Receiver<WMsg>, res_tx: Sender<PieceResult>, pool_tx: Sender<Vec<u8>>) {
-    let mut hasher = PieceHasher::new();
+fn hash_worker(
+    wrx: Receiver<WMsg>,
+    res_tx: Sender<PieceResult>,
+    pool_tx: Sender<Vec<u8>>,
+    version: crate::metainfo::TorrentVersion,
+) {
+    let mut hasher = PieceHasher::new(version);
     while let Ok(msg) = wrx.recv() {
         match msg {
             WMsg::Piece => {
                 // Discard any partial state left by an aborted piece.
-                let _ = hasher.finish();
+                let _ = hasher.finish(WIDTH_UNWIRED);
             }
             WMsg::Data { buf, len } => {
                 hasher.feed(&buf[..len]);
@@ -275,7 +287,7 @@ fn hash_worker(wrx: Receiver<WMsg>, res_tx: Sender<PieceResult>, pool_tx: Sender
                 if res_tx
                     .send(PieceResult {
                         index,
-                        outcome: Ok(hasher.finish()),
+                        outcome: Ok(hasher.finish(WIDTH_UNWIRED)),
                     })
                     .is_err()
                 {
