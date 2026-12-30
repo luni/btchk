@@ -132,4 +132,28 @@ fn json_non_utf8_orphan_filename_does_not_crash() {
         1,
         "non-UTF8 orphan must appear lossily in ambiguous: {ambiguous:?}"
     );
+    assert_eq!(doc["result"]["orphans"]["complete"], true);
+    assert_eq!(doc["result"]["dry_run"], false);
+}
+
+#[test]
+fn json_dry_run_delete_is_attributed() {
+    let dir = tmpdir();
+    common::multi_file(
+        dir.path(),
+        "data",
+        &[common::MultiEntry::file(&["a.bin"], vec![5u8; 1000])],
+        PIECE,
+    );
+    std::fs::write(dir.path().join("data").join("stray.bin"), b"x").unwrap();
+    let outcome = btchk(
+        dir.path(),
+        ["test.torrent", "--json", "--delete-orphans", "--dry-run"],
+    );
+    assert_eq!(outcome.code, 0, "stderr: {}", outcome.stderr);
+    let doc = parse(&outcome);
+    assert_eq!(doc["result"]["dry_run"], true);
+    assert_eq!(doc["result"]["orphans"]["deleted"], 1);
+    // nothing actually deleted
+    assert!(dir.path().join("data").join("stray.bin").exists());
 }
