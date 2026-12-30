@@ -96,6 +96,12 @@ pub fn verify_prepared(
     options: &VerificationOptions,
     reporter: &mut dyn Reporter,
 ) -> Result<VerificationReport> {
+    if ctx.meta.version == crate::metainfo::TorrentVersion::V2 {
+        return Err(BtchkError::invalid_info(
+            "v2 verification is not yet implemented",
+        ));
+    }
+
     let mut report = VerificationReport {
         pieces_total: ctx.meta.piece_hashes.len(),
         ..Default::default()

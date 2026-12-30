@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{BtchkError, Result};
-use crate::metainfo::{EntryKind, MetaInfo};
+use crate::metainfo::{EntryKind, MetaInfo, TorrentVersion};
 use crate::paths::{ensure_within_directory, joined_path, path_is_directory, resolve_nonstrict};
 
 #[derive(Debug, Clone)]
@@ -57,6 +57,12 @@ pub struct TorrentContext {
     /// Selected base directory. For multi-file torrents this is the download
     /// root; for single-file torrents it is the directory the file lives in.
     pub root: PathBuf,
+    /// Directory orphan scanning may safely cover, if any. Scanning is
+    /// confined to dedicated payload directories: v1 multi-file roots and
+    /// rooted v2 trees qualify, single-file and rootless v2 layouts do
+    /// not - their scan would cover sibling files owned by other
+    /// torrents, which --delete-orphans must never touch.
+    pub scan_root: Option<PathBuf>,
     /// Ordered payload and padding entries with cumulative offsets.
     pub files: Vec<PayloadFile>,
 }
@@ -74,8 +80,91 @@ pub fn build_context(
         .unwrap_or_else(|| PathBuf::from("."));
 
     let root: PathBuf;
+    let scan_root: Option<PathBuf>;
     let mut files = Vec::with_capacity(meta.files.len());
     let mut offset = 0u64;
+
+    if meta.version == TorrentVersion::V2 {
+        // v2 paths are tree-authoritative. Rooted trees resolve inside
+        // their dedicated directory like v1 multi-file torrents; rootless
+        // trees and single files resolve directly against the target
+        // directory. Orphan scanning is confined to the rooted case.
+        if let Some(root_name) = meta.v2_root.clone() {
+            root = match alt_path {
+                Some(path) => path.to_path_buf(),
+                None => torrent_parent.join(&root_name),
+            };
+            if alt_path.is_none() {
+                let resolved_root = resolve_nonstrict(&root)?;
+                let resolved_parent = resolve_nonstrict(&torrent_parent)?;
+                if resolved_root != resolved_parent && !resolved_root.starts_with(&resolved_parent)
+                {
+                    return Err(BtchkError::PathEscape(root));
+                }
+            }
+            scan_root = Some(root.clone());
+        } else if meta.files.len() == 1 {
+            let spec = &meta.files[0];
+            let filename = spec.components.last().cloned().unwrap_or_default();
+            let declared = match alt_path {
+                Some(path) if path_is_directory(path)? => {
+                    let candidate = path.join(&filename);
+                    ensure_within_directory(&candidate, path)?;
+                    candidate
+                }
+                Some(path) => path.to_path_buf(),
+                None => torrent_parent.join(&filename),
+            };
+            let boundary = declared
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| PathBuf::from("."));
+            ensure_within_directory(&declared, &boundary)?;
+            files.push(PayloadFile {
+                index: 0,
+                components: spec.components.clone(),
+                declared_path: declared,
+                length: spec.length,
+                offset: 0,
+                kind: spec.kind,
+            });
+            return Ok(TorrentContext {
+                meta,
+                torrent_path: torrent_path.to_path_buf(),
+                root: boundary,
+                scan_root: None,
+                files,
+            });
+        } else {
+            root = match alt_path {
+                Some(path) => path.to_path_buf(),
+                None => torrent_parent.clone(),
+            };
+            scan_root = None;
+        }
+        for spec in &meta.files {
+            let declared = joined_path(&root, &spec.components);
+            ensure_within_directory(&declared, &root)?;
+            files.push(PayloadFile {
+                index: files.len(),
+                components: spec.components.clone(),
+                declared_path: declared,
+                length: spec.length,
+                offset,
+                kind: spec.kind,
+            });
+            offset = offset
+                .checked_add(spec.length)
+                .ok_or_else(|| BtchkError::invalid_info("file offset overflow"))?;
+        }
+        return Ok(TorrentContext {
+            meta,
+            torrent_path: torrent_path.to_path_buf(),
+            root,
+            scan_root,
+            files,
+        });
+    }
 
     if meta.multi_file {
         root = match alt_path {
@@ -105,6 +194,7 @@ pub fn build_context(
                 .checked_add(spec.length)
                 .ok_or_else(|| BtchkError::invalid_info("file offset overflow"))?;
         }
+        scan_root = Some(root.clone());
     } else {
         let spec = &meta.files[0];
         let declared = match alt_path {
@@ -122,6 +212,7 @@ pub fn build_context(
             .unwrap_or_else(|| PathBuf::from("."));
         ensure_within_directory(&declared, &boundary)?;
         root = boundary;
+        scan_root = None;
         files.push(PayloadFile {
             index: 0,
             components: spec.components.clone(),
@@ -136,6 +227,7 @@ pub fn build_context(
         meta,
         torrent_path: torrent_path.to_path_buf(),
         root,
+        scan_root,
         files,
     })
 }

@@ -384,10 +384,9 @@ fn orphan_mode_rejects_single_file_torrent() {
 
     let out = btchk(dir, ["test.torrent", "--no-progress", "--list-orphans"]);
     assert_eq!(out.code, 1);
-    assert!(
-        out.stdout
-            .contains("Orphan detection is only available for multi-file torrents")
-    );
+    assert!(out.stdout.contains(
+        "Orphan detection is only available for torrents with a dedicated root directory"
+    ));
 }
 
 #[test]

@@ -34,11 +34,14 @@ pub fn run_orphan_mode(
     prefixes: &[String],
     reporter: &mut dyn Reporter,
 ) -> Result<(bool, OrphanReport)> {
-    if !ctx.meta.multi_file {
-        reporter.message("\nError: Orphan detection is only available for multi-file torrents.");
+    let Some(scan_root) = &ctx.scan_root else {
+        reporter.message(
+            "
+Error: Orphan detection is only available for torrents with a dedicated root directory.",
+        );
         return Ok((false, OrphanReport::default()));
-    }
-    let root = &ctx.root;
+    };
+    let root = scan_root;
     if !root.exists() {
         reporter.message(&format!(
             "\nWarning: Target folder '{}' does not exist; skipping orphan detection.",

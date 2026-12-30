@@ -10,6 +10,8 @@ adds no structural coverage.
 import hashlib
 from pathlib import Path
 
+from v2_reference import file_root, piece_layer
+
 ROOT = Path(__file__).resolve().parent.parent / "fuzz" / "corpus"
 
 
@@ -58,6 +60,55 @@ def multi(name, files, piece_len=16384):
             entry[b"attr"] = b"p"
         entries.append(entry)
     return {b"name": name, b"piece length": piece_len, b"files": entries, b"pieces": pieces}
+
+
+def v2tree(entries, piece_len=16384):
+    """Build (file_tree, piece_layers) with correct merkle roots - seeds
+    must REALLY be valid v2 or they exercise nothing (the decoy-seed
+    lesson): roots come from the independent reference implementation."""
+    tree = {}
+    layers = {}
+    for comps, content in entries:
+        node = tree
+        for c in comps[:-1]:
+            node = node.setdefault(c, {})
+        leaf = {b"length": len(content)}
+        if content:
+            root = file_root(content)
+            leaf[b"pieces root"] = root
+            if len(content) > piece_len:
+                layers[root] = piece_layer(content, piece_len)
+        node[comps[-1]] = {b"": leaf}
+    return tree, layers
+
+
+def v2torrent(entries, piece_len=16384, version=2, omit_layers=False):
+    tree, layers = v2tree(entries, piece_len)
+    info = {
+        b"name": b"test",
+        b"piece length": piece_len,
+        b"meta version": version,
+        b"file tree": tree,
+    }
+    extras = {b"piece layers": layers} if layers and not omit_layers else None
+    return torrent(info, extras)
+
+
+def v2torrent_corrupt_layer(entries, piece_len=16384):
+    """A structurally valid v2 torrent whose piece layer contains the
+    right number of hashes but does not combine up to the pieces root."""
+    tree, layers = v2tree(entries, piece_len)
+    for key in layers:
+        broken = bytearray(layers[key])
+        broken[0] ^= 0xFF
+        layers[key] = bytes(broken)
+    info = {
+        b"name": b"test",
+        b"piece length": piece_len,
+        b"meta version": 2,
+        b"file tree": tree,
+    }
+    return torrent(info, {b"piece layers": layers})
 
 
 def write(target, name, data):
@@ -125,6 +176,27 @@ def main():
         ("malformed-v2-only", torrent({
             b"name": b"x", b"meta version": 2, b"file tree": {},
         })),
+        # valid v2 torrents exercise the deep parse paths: tree walking,
+        # layer extraction, count validation and the combine-to-root
+        # consistency check. Small file verifies against pieces root.
+        ("valid-v2-single-small", v2torrent([([b"file.bin"], bytes(range(256)) * 4)])),
+        # big enough for a piece layer: 3 pieces at 16 KiB
+        ("valid-v2-single-big", v2torrent([([b"big.bin"], bytes(40_000))])),
+        ("valid-v2-multi-rooted", v2torrent([
+            ([b"root", b"a.bin"], bytes(100)),
+            ([b"root", b"sub", b"b.bin"], bytes(200)),
+        ])),
+        ("valid-v2-rootless", v2torrent([
+            ([b"a.bin"], bytes(100)),
+            ([b"b.bin"], bytes(100)),
+        ])),
+        ("valid-v2-empty-file", v2torrent([([b"empty.bin"], b"")])),
+        # one bit flipped inside the first layer hash: correct count,
+        # correct structure, fails only the combine-up consistency check
+        ("malformed-v2-layer-inconsistent", v2torrent_corrupt_layer([([b"big.bin"], bytes(40_000))])),
+        ("malformed-v2-nonpow2-piece", v2torrent([([b"f"], bytes(100))], piece_len=24576)),
+        ("malformed-v2-version3", v2torrent([([b"f"], bytes(100))], version=3)),
+        ("malformed-v2-no-layers", v2torrent([([b"big.bin"], bytes(40_000))], omit_layers=True)),
     ]
     wipe_own_seeds("metainfo_parse", [name for name, _ in m])
     for name, data in m:

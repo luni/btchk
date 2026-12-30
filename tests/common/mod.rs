@@ -13,7 +13,7 @@ use sha1::{Digest, Sha1};
 
 pub const PIECE: usize = 16384;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum BVal {
     I(i64),
     S(Vec<u8>),
@@ -210,6 +210,153 @@ pub fn multi_file(
         pieces_for(&stream, piece_length),
     );
     (write_torrent(dir, "test.torrent", info), root_dir)
+}
+
+/// v2 torrent entry: payload file at tree path with content.
+pub struct V2Entry {
+    pub components: Vec<String>,
+    pub content: Vec<u8>,
+    pub write: bool,
+}
+
+impl V2Entry {
+    pub fn file(components: &[&str], content: Vec<u8>) -> Self {
+        Self {
+            components: components.iter().map(|s| s.to_string()).collect(),
+            content,
+            write: true,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn missing(components: &[&str], content: Vec<u8>) -> Self {
+        Self {
+            components: components.iter().map(|s| s.to_string()).collect(),
+            content,
+            write: false,
+        }
+    }
+}
+
+/// Merkle hashes for one v2 file: the pieces root over the file's own
+/// padded width, plus piece-width subtree roots per piece for files
+/// larger than one piece. Uses the crate's cross-validated merkle
+/// implementation - parsing tests validate structure, not merkle math.
+pub fn v2_file_hashes(content: &[u8], piece_length: usize) -> ([u8; 32], Vec<[u8; 32]>) {
+    use btchk::merkle::{MerkleHasher, file_width, piece_width};
+    let width = piece_width(piece_length as u64);
+    let mut layer = Vec::new();
+    for chunk in content.chunks(piece_length) {
+        let mut hasher = MerkleHasher::new();
+        hasher.feed(chunk);
+        layer.push(hasher.finish(width));
+    }
+    let mut hasher = MerkleHasher::new();
+    hasher.feed(content);
+    let root = hasher.finish(file_width(content.len() as u64));
+    (root, layer)
+}
+
+pub fn v2_leaf(length: usize, pieces_root: Option<[u8; 32]>) -> BVal {
+    let mut leaf = vec![(b"length".to_vec(), BVal::I(length as i64))];
+    if let Some(root) = pieces_root {
+        leaf.push((b"pieces root".to_vec(), BVal::S(root.to_vec())));
+    }
+    BVal::D(vec![(b"".to_vec(), BVal::D(leaf))])
+}
+
+/// Insert a file leaf into the nested file-tree structure.
+pub fn tree_insert(node: &mut Vec<(Vec<u8>, BVal)>, components: &[String], leaf: BVal) {
+    let key = components[0].as_bytes().to_vec();
+    if components.len() == 1 {
+        node.push((key, leaf));
+        return;
+    }
+    if let Some((_, existing)) = node.iter_mut().find(|(k, _)| *k == key) {
+        if let BVal::D(children) = existing {
+            tree_insert(children, &components[1..], leaf);
+            return;
+        }
+        panic!("tree structure conflict in test builder");
+    }
+    let mut children = Vec::new();
+    tree_insert(&mut children, &components[1..], leaf);
+    node.push((key, BVal::D(children)));
+}
+
+/// Sort a tree recursively into canonical bencode key order.
+pub fn tree_sort(node: &mut [(Vec<u8>, BVal)]) {
+    node.sort_by(|a, b| a.0.cmp(&b.0));
+    for (_, value) in node.iter_mut() {
+        if let BVal::D(children) = value {
+            tree_sort(children);
+        }
+    }
+}
+
+pub struct V2Torrent {
+    pub torrent: PathBuf,
+    /// Info pairs plus top-level extras, exposed for mutation tests.
+    pub raw: Vec<u8>,
+}
+
+/// Build a pure v2 torrent plus payload files. The tree is shaped
+/// exactly by the entry components - callers control rooted/rootless
+/// layout by sharing or not sharing leading components.
+pub fn v2_torrent(
+    dir: &Path,
+    name: &str,
+    entries: &[V2Entry],
+    piece_length: usize,
+) -> (V2Torrent, Vec<PathBuf>) {
+    let mut tree: Vec<(Vec<u8>, BVal)> = Vec::new();
+    let mut layers: Vec<(Vec<u8>, BVal)> = Vec::new();
+    let mut paths = Vec::new();
+    for entry in entries {
+        let (root, layer) = if entry.content.is_empty() {
+            (None, Vec::new())
+        } else {
+            let (root, layer) = v2_file_hashes(&entry.content, piece_length);
+            (Some(root), layer)
+        };
+        tree_insert(
+            &mut tree,
+            &entry.components,
+            v2_leaf(entry.content.len(), root),
+        );
+        if entry.content.len() > piece_length {
+            let mut concat = Vec::new();
+            for hash in &layer {
+                concat.extend_from_slice(hash);
+            }
+            layers.push((root.unwrap().to_vec(), BVal::S(concat)));
+        }
+        if entry.write {
+            let path = entry
+                .components
+                .iter()
+                .fold(dir.to_path_buf(), |p, c| p.join(c));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, &entry.content).unwrap();
+            paths.push(path);
+        }
+    }
+    tree_sort(&mut tree);
+    layers.sort_by(|a, b| a.0.cmp(&b.0));
+    let info = BVal::D(vec![
+        (b"file tree".to_vec(), BVal::D(tree)),
+        (b"meta version".to_vec(), BVal::I(2)),
+        (b"name".to_vec(), BVal::s(name)),
+        (b"piece length".to_vec(), BVal::I(piece_length as i64)),
+    ]);
+    let mut top = vec![(b"info".to_vec(), info)];
+    if !layers.is_empty() {
+        top.push((b"piece layers".to_vec(), BVal::D(layers)));
+    }
+    let raw = encode(&BVal::D(top));
+    let path = dir.join("test.torrent");
+    fs::write(&path, &raw).unwrap();
+    (V2Torrent { torrent: path, raw }, paths)
 }
 
 pub struct Outcome {

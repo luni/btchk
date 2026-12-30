@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::bencode::{self, Value};
 use crate::error::{BtchkError, Result};
+use crate::merkle;
 use crate::paths::decode_path_component;
 
 pub const SHA1_LEN: usize = 20;
@@ -18,11 +19,28 @@ pub struct FileSpec {
     pub components: Vec<String>,
     pub length: u64,
     pub kind: EntryKind,
+    /// v2: merkle root of the file's content tree; absent for empty files
+    /// and all v1 entries.
+    pub pieces_root: Option<[u8; 32]>,
+    /// v2: piece-width subtree hashes, present only for files larger than
+    /// the piece length - piece-level corruption localization reference.
+    pub piece_layer: Option<Vec<[u8; 32]>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TorrentVersion {
+    V1,
+    V2,
 }
 
 #[derive(Debug, Clone)]
 pub struct MetaInfo {
+    pub version: TorrentVersion,
     pub name: String,
+    /// v2: the shared root directory stripped from all file components
+    /// when the tree is rooted; None for single-file and rootless trees.
+    /// Always None for v1 (its root is `name` by spec).
+    pub v2_root: Option<String>,
     pub piece_length: u64,
     pub piece_hashes: Vec<[u8; SHA1_LEN]>,
     pub files: Vec<FileSpec>,
@@ -46,8 +64,7 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
         None => return Err(BtchkError::invalid_info("missing 'info' dictionary")),
     };
 
-    let v2_only = matches!(get(info, b"meta version"), Some(Value::Integer(2)))
-        || get(info, b"file tree").is_some();
+    let v2_only = get(info, b"meta version").is_some() || get(info, b"file tree").is_some();
 
     let name = match get(info, b"name") {
         Some(Value::Bytes(bytes)) => decode_path_component(bytes, "torrent name")?,
@@ -58,9 +75,7 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     // v2-only torrents lack a v1 file inventory; hybrids still carry
     // 'length' or 'files' and continue through v1 validation below.
     if v2_only && get(info, b"length").is_none() && get(info, b"files").is_none() {
-        return Err(BtchkError::invalid_info(
-            "BitTorrent v2-only torrents are not supported",
-        ));
+        return parse_v2(info, &root, name);
     }
 
     let piece_length = match get(info, b"piece length") {
@@ -75,14 +90,7 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     let pieces = match get(info, b"pieces") {
         Some(Value::Bytes(bytes)) => bytes,
         Some(_) => return Err(BtchkError::invalid_info("invalid 'pieces' field")),
-        None => {
-            if v2_only {
-                return Err(BtchkError::invalid_info(
-                    "BitTorrent v2-only torrents are not supported",
-                ));
-            }
-            return Err(BtchkError::invalid_info("missing 'pieces' field"));
-        }
+        None => return Err(BtchkError::invalid_info("missing 'pieces' field")),
     };
     if pieces.len() % SHA1_LEN != 0 {
         return Err(BtchkError::invalid_info(
@@ -120,13 +128,11 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
                 components: vec![name.clone()],
                 length,
                 kind: EntryKind::Payload,
+                pieces_root: None,
+                piece_layer: None,
             }],
             false,
         )
-    } else if v2_only {
-        return Err(BtchkError::invalid_info(
-            "BitTorrent v2-only torrents are not supported",
-        ));
     } else {
         return Err(BtchkError::invalid_info("missing 'length' or 'files'"));
     };
@@ -165,7 +171,9 @@ pub fn parse_metainfo(data: &[u8]) -> Result<MetaInfo> {
     }
 
     Ok(MetaInfo {
+        version: TorrentVersion::V1,
         name,
+        v2_root: None,
         piece_length,
         piece_hashes,
         files,
@@ -195,6 +203,259 @@ fn is_padding_entry(dict: &BTreeMap<Vec<u8>, Value>, last_component: &[u8]) -> b
     }
     let text = String::from_utf8_lossy(last_component);
     text.starts_with(PADDING_FILE_PREFIX)
+}
+
+struct TreeEntry {
+    components: Vec<String>,
+    length: u64,
+    pieces_root: Option<[u8; merkle::HASH_LEN]>,
+}
+
+/// Parse a pure v2 torrent: file tree inventory, per-file merkle roots
+/// and the piece layers needed for piece-level verification. Ordering
+/// follows the spec: the meta version is checked before anything else
+/// so newer-format torrents are never misread as malformed v2.
+fn parse_v2(
+    info: &BTreeMap<Vec<u8>, Value>,
+    root: &BTreeMap<Vec<u8>, Value>,
+    name: String,
+) -> Result<MetaInfo> {
+    match get(info, b"meta version") {
+        Some(Value::Integer(2)) => {}
+        Some(Value::Integer(v)) => {
+            return Err(BtchkError::invalid_info(format!(
+                "unsupported meta version {v}: only version 2 is supported"
+            )));
+        }
+        _ => {
+            return Err(BtchkError::invalid_info(
+                "missing or invalid 'meta version'",
+            ));
+        }
+    }
+
+    let piece_length = match get(info, b"piece length") {
+        Some(Value::Integer(value)) if *value > 0 => *value as u64,
+        Some(Value::Integer(_)) => {
+            return Err(BtchkError::invalid_info("piece length must be positive"));
+        }
+        Some(_) => return Err(BtchkError::invalid_info("invalid piece length")),
+        None => return Err(BtchkError::invalid_info("missing piece length")),
+    };
+    // BEP52: piece length is a power of two and at least the 16 KiB
+    // block size, so piece subtrees always span a power-of-two number
+    // of whole leaf slots.
+    if piece_length < merkle::BLOCK_SIZE as u64 || !piece_length.is_power_of_two() {
+        return Err(BtchkError::invalid_info(
+            "v2 piece length must be a power of two and at least 16384",
+        ));
+    }
+
+    let tree = match get(info, b"file tree") {
+        Some(Value::Dict(dict)) => dict,
+        Some(_) => return Err(BtchkError::invalid_info("'file tree' is not a dictionary")),
+        None => return Err(BtchkError::invalid_info("missing 'file tree'")),
+    };
+
+    let mut entries = Vec::new();
+    walk_file_tree(tree, &mut Vec::new(), &mut entries)?;
+    if entries.is_empty() {
+        return Err(BtchkError::invalid_info("'file tree' contains no files"));
+    }
+
+    // Piece layers live outside the info dictionary, keyed by pieces
+    // root. Files larger than one piece REQUIRE their layer - without
+    // it piece-level verification is impossible and the torrent is
+    // incomplete per spec.
+    let width = merkle::piece_width(piece_length);
+    let mut files: Vec<FileSpec> = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let mut piece_layer = None;
+        if entry.length > piece_length {
+            let pieces_root = entry
+                .pieces_root
+                .ok_or_else(|| BtchkError::invalid_info("non-empty file without 'pieces root'"))?;
+            let layer = extract_piece_layer(root, &pieces_root, entry.length, piece_length)?;
+            if !merkle::layer_matches_root(&layer, &pieces_root, width) {
+                return Err(BtchkError::invalid_info(
+                    "piece layer does not combine up to the file's pieces root",
+                ));
+            }
+            piece_layer = Some(layer);
+        }
+        files.push(FileSpec {
+            components: entry.components,
+            length: entry.length,
+            kind: EntryKind::Payload,
+            pieces_root: entry.pieces_root,
+            piece_layer,
+        });
+    }
+
+    // Rooted trees share one leading directory component across all
+    // files - the v1 root-directory analog. Strip it so components are
+    // root-relative; verification re-joins it through v2_root.
+    let first = files[0].components.clone();
+    let rooted = files.len() > 1
+        && first.len() >= 2
+        && files
+            .iter()
+            .all(|f| f.components.len() >= 2 && f.components[0] == first[0])
+        || files.len() == 1 && first.len() >= 2;
+    let v2_root = if rooted {
+        let root_name = first[0].clone();
+        for file in &mut files {
+            file.components.remove(0);
+        }
+        Some(root_name)
+    } else {
+        None
+    };
+    let multi_file = files.len() > 1;
+
+    check_path_conflicts(&files)?;
+
+    let mut total_length = 0u64;
+    for file in &files {
+        total_length = total_length
+            .checked_add(file.length)
+            .ok_or_else(|| BtchkError::invalid_info("total length overflow"))?;
+    }
+    if total_length.checked_add(piece_length).is_none() {
+        return Err(BtchkError::invalid_info(
+            "total length too large for piece arithmetic",
+        ));
+    }
+
+    Ok(MetaInfo {
+        version: TorrentVersion::V2,
+        name,
+        v2_root,
+        piece_length,
+        piece_hashes: Vec::new(),
+        files,
+        multi_file,
+        total_length,
+        display_length: total_length,
+    })
+}
+
+/// Recursively flatten the file tree in canonical (sorted-key) order.
+/// A dict containing the zero-length key "" is a file leaf: the key's
+/// value carries length and pieces root, and no sibling entries may
+/// exist alongside it. Dicts without "" are directories.
+fn walk_file_tree(
+    dict: &BTreeMap<Vec<u8>, Value>,
+    prefix: &mut Vec<String>,
+    entries: &mut Vec<TreeEntry>,
+) -> Result<()> {
+    if dict.is_empty() {
+        return Err(BtchkError::invalid_info("empty directory in 'file tree'"));
+    }
+    if dict.contains_key(b"".as_slice()) {
+        return Err(BtchkError::invalid_info(
+            "file tree root or directory must not be a file",
+        ));
+    }
+    for (key, value) in dict {
+        let component = decode_path_component(key, "file tree component")?;
+        let Value::Dict(node) = value else {
+            return Err(BtchkError::invalid_info(
+                "file tree entry is not a dictionary",
+            ));
+        };
+        if let Some(leaf) = node.get(b"".as_slice()) {
+            if node.len() != 1 {
+                return Err(BtchkError::invalid_info(
+                    "file leaf must not have sibling entries",
+                ));
+            }
+            let Value::Dict(leaf) = leaf else {
+                return Err(BtchkError::invalid_info("file leaf is not a dictionary"));
+            };
+            let length = validated_length(leaf.get(b"length".as_slice()), "file length")?;
+            let pieces_root = match leaf.get(b"pieces root".as_slice()) {
+                Some(Value::Bytes(bytes)) if bytes.len() == merkle::HASH_LEN => {
+                    let mut root = [0u8; merkle::HASH_LEN];
+                    root.copy_from_slice(bytes);
+                    Some(root)
+                }
+                Some(Value::Bytes(_)) => {
+                    return Err(BtchkError::invalid_info("'pieces root' must be 32 bytes"));
+                }
+                Some(_) => {
+                    return Err(BtchkError::invalid_info("invalid 'pieces root'"));
+                }
+                None => None,
+            };
+            if length > 0 && pieces_root.is_none() {
+                return Err(BtchkError::invalid_info(
+                    "non-empty file without 'pieces root'",
+                ));
+            }
+            let mut components = prefix.clone();
+            components.push(component);
+            entries.push(TreeEntry {
+                components,
+                length,
+                pieces_root,
+            });
+        } else {
+            prefix.push(component);
+            walk_file_tree(node, prefix, entries)?;
+            prefix.pop();
+        }
+    }
+    Ok(())
+}
+
+/// Extract and validate one file's piece layer from the top-level
+/// 'piece layers' dictionary. The layer must contain exactly the
+/// file's piece count of 32-byte hashes.
+fn extract_piece_layer(
+    root: &BTreeMap<Vec<u8>, Value>,
+    pieces_root: &[u8; merkle::HASH_LEN],
+    length: u64,
+    piece_length: u64,
+) -> Result<Vec<[u8; merkle::HASH_LEN]>> {
+    let layers = match get(root, b"piece layers") {
+        Some(Value::Dict(dict)) => dict,
+        Some(_) => {
+            return Err(BtchkError::invalid_info(
+                "'piece layers' is not a dictionary",
+            ));
+        }
+        None => {
+            return Err(BtchkError::invalid_info(
+                "missing 'piece layers' for a file larger than one piece",
+            ));
+        }
+    };
+    let value = layers.get(pieces_root.as_slice()).ok_or_else(|| {
+        BtchkError::invalid_info("file's pieces root missing from 'piece layers'")
+    })?;
+    let Value::Bytes(bytes) = value else {
+        return Err(BtchkError::invalid_info("piece layer is not a byte string"));
+    };
+    if bytes.len() % merkle::HASH_LEN != 0 || bytes.is_empty() {
+        return Err(BtchkError::invalid_info(
+            "piece layer length is not a multiple of 32",
+        ));
+    }
+    let expected = length.div_ceil(piece_length) as usize;
+    if bytes.len() / merkle::HASH_LEN != expected {
+        return Err(BtchkError::invalid_info(format!(
+            "piece layer contains {} hashes but {expected} are required",
+            bytes.len() / merkle::HASH_LEN
+        )));
+    }
+    let mut layer = Vec::with_capacity(expected);
+    for chunk in bytes.chunks_exact(merkle::HASH_LEN) {
+        let mut hash = [0u8; merkle::HASH_LEN];
+        hash.copy_from_slice(chunk);
+        layer.push(hash);
+    }
+    Ok(layer)
 }
 
 fn parse_file_list(entries: &[Value]) -> Result<Vec<FileSpec>> {
@@ -236,6 +497,8 @@ fn parse_file_list(entries: &[Value]) -> Result<Vec<FileSpec>> {
             components,
             length,
             kind,
+            pieces_root: None,
+            piece_layer: None,
         });
     }
     Ok(files)
@@ -376,11 +639,15 @@ mod tests {
                 components: vec!["File.bin".to_string()],
                 length: 1,
                 kind: EntryKind::Payload,
+                pieces_root: None,
+                piece_layer: None,
             },
             FileSpec {
                 components: vec!["file.bin".to_string()],
                 length: 1,
                 kind: EntryKind::Payload,
+                pieces_root: None,
+                piece_layer: None,
             },
         ];
         assert!(check_path_conflicts(&files).is_err());
