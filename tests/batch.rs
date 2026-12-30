@@ -48,10 +48,15 @@ fn batch_malformed_torrent_does_not_stop_others() {
     let outcome = btchk(dir.path(), ["--batch", ".", "--continue-on-error"]);
     assert_eq!(outcome.code, 1);
     // all three headers appear in sorted order - nothing aborted early
-    let positions: Vec<_> = ["== ./a.torrent", "== ./m.torrent", "== ./zzz.torrent"]
-        .iter()
-        .map(|h| outcome.stdout.find(h))
-        .collect();
+    let sep = std::path::MAIN_SEPARATOR;
+    let positions: Vec<_> = [
+        format!("== .{sep}a.torrent"),
+        format!("== .{sep}m.torrent"),
+        format!("== .{sep}zzz.torrent"),
+    ]
+    .iter()
+    .map(|h| outcome.stdout.find(h.as_str()))
+    .collect();
     assert!(
         positions.iter().all(Option::is_some),
         "stdout: {}",
@@ -106,7 +111,7 @@ fn batch_json_composition() {
     assert!(results[1]["error"]["message"].is_string());
     assert_eq!(
         results[1]["error"]["torrent_file"].as_str().unwrap(),
-        "./broken.torrent"
+        format!(".{}broken.torrent", std::path::MAIN_SEPARATOR)
     );
     assert_eq!(results[2]["result"]["success"], true);
     // no human headers leaked into the json document
