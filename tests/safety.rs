@@ -60,27 +60,9 @@ fn hash_count_mismatch_is_rejected() {
 }
 
 #[test]
-fn v2_only_torrent_is_rejected_clearly() {
-    // valid v2 torrents parse but verification is guarded until the
-    // engine integration lands - the message must say so plainly
-    // rather than reporting a vacuous success. Malformed v2 fails at
-    // parse time like any other invalid metadata.
+fn malformed_v2_fails_at_parse_like_any_invalid_metadata() {
     let tmp = tmpdir();
     let dir = tmp.path();
-    let (v2, _) = v2_torrent(
-        dir,
-        "test",
-        &[V2Entry::file(&["f.bin"], vec![1u8; 10])],
-        16384,
-    );
-    let out = btchk(dir, [v2.torrent.as_os_str(), "--no-progress".as_ref()]);
-    assert_eq!(out.code, 1);
-    assert!(
-        out.stderr.contains("not yet implemented"),
-        "got: {}",
-        out.stderr
-    );
-
     let malformed = write_raw(
         dir,
         "v2bad.torrent",

@@ -111,7 +111,7 @@ fn nested_single_file_scans_its_dedicated_dir() {
 }
 
 #[test]
-fn verification_is_guarded_until_engine_integration() {
+fn valid_v2_content_verifies_end_to_end() {
     use btchk::verify::{VerificationOptions, verify_prepared};
     let dir = common::tmpdir();
     let (torrent, _) = v2_torrent(
@@ -122,9 +122,7 @@ fn verification_is_guarded_until_engine_integration() {
     );
     let ctx = context(&torrent.raw, &torrent.torrent, None);
     let mut reporter = btchk::progress::SinkReporter;
-    let err = verify_prepared(&ctx, &VerificationOptions::default(), &mut reporter).unwrap_err();
-    assert!(
-        err.to_string().contains("not yet implemented"),
-        "got: {err}"
-    );
+    let report = verify_prepared(&ctx, &VerificationOptions::default(), &mut reporter).unwrap();
+    assert!(report.success);
+    assert_eq!(report.pieces_verified, 1);
 }

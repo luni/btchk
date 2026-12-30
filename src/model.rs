@@ -153,9 +153,17 @@ pub fn build_context(
                 offset,
                 kind: spec.kind,
             });
-            offset = offset
+            // v2 pieces never cross files: each file occupies whole piece
+            // slots in the virtual stream, so the next file starts at the
+            // following piece boundary. Zero-length files occupy no slots.
+            let end = offset
                 .checked_add(spec.length)
                 .ok_or_else(|| BtchkError::invalid_info("file offset overflow"))?;
+            offset = end
+                .checked_add(meta.piece_length - 1)
+                .ok_or_else(|| BtchkError::invalid_info("file offset overflow"))?
+                / meta.piece_length
+                * meta.piece_length;
         }
         return Ok(TorrentContext {
             meta,

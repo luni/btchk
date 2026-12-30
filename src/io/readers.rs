@@ -8,9 +8,6 @@ use std::sync::Arc;
 
 use super::pipeline::{PieceWorker, Task, WorkerPool};
 use super::{Digest, EngineInput, PieceEngine, PieceHasher, WorkerContext, read_up_to};
-
-/// See buffered.rs: zero is the deliberately-invalid unwired width.
-const WIDTH_UNWIRED: usize = 0;
 use crate::error::{BtchkError, Result};
 use crate::layout::Contribution;
 
@@ -111,7 +108,7 @@ impl PieceWorker for PositionedWorker {
                 &path,
             )?;
         }
-        Ok(self.hasher.finish(WIDTH_UNWIRED))
+        Ok(self.hasher.finish(self.ctx.task_width(&task.contributions)))
     }
 }
 
@@ -225,7 +222,7 @@ impl PieceWorker for MmapWorker {
             let path = file.path.clone();
             feed_mapped(&mut self.hasher, &handle, c.file_offset, c.len, &path)?;
         }
-        Ok(self.hasher.finish(WIDTH_UNWIRED))
+        Ok(self.hasher.finish(self.ctx.task_width(&task.contributions)))
     }
 }
 
@@ -349,7 +346,7 @@ impl PieceWorker for DirectWorker {
                 &path,
             )?;
         }
-        Ok(self.hasher.finish(WIDTH_UNWIRED))
+        Ok(self.hasher.finish(self.ctx.task_width(&task.contributions)))
     }
 }
 

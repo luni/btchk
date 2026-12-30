@@ -387,6 +387,7 @@ pub struct WorkerFile {
     pub kind: EntryKind,
     pub state: FileState,
     pub path: PathBuf,
+    pub length: u64,
 }
 
 impl WorkerContext {
@@ -399,6 +400,7 @@ impl WorkerContext {
                 kind: f.kind,
                 state: rf.state,
                 path: rf.path.clone(),
+                length: f.length,
             })
             .collect();
         Ok(Self {
@@ -417,6 +419,33 @@ impl WorkerContext {
     pub fn handle(&self, file_index: usize) -> Result<Arc<File>> {
         let file = &self.files[file_index];
         self.cache.get(file_index, &file.path)
+    }
+
+    /// Leaf width of a v2 piece's merkle tree: piece width for pieces
+    /// of files larger than the piece length, the file's own padded
+    /// width otherwise - THE spec trap, since small files verify against
+    /// pieces root over their own tree rather than a piece-width one.
+    /// v1 pieces have no tree width and return zero, which the v1
+    /// hashing path ignores. Piece geometry makes every v2 piece a
+    /// single-file range, so the width is a pure function of the file.
+    pub fn task_width(&self, contributions: &[crate::layout::Contribution]) -> usize {
+        use crate::metainfo::TorrentVersion;
+        if self.version == TorrentVersion::V1 {
+            return 0;
+        }
+        if let Some(c) = contributions.iter().find(|c| c.len > 0) {
+            let length = self.files[c.file_index].length;
+            if length > self.piece_length {
+                crate::merkle::piece_width(self.piece_length)
+            } else {
+                crate::merkle::file_width(length)
+            }
+        } else {
+            // Unreachable in practice: empty files occupy no pieces, so
+            // every dispatched v2 piece covers real bytes somewhere. The
+            // fallback only keeps the width a valid power of two.
+            crate::merkle::piece_width(self.piece_length)
+        }
     }
 
     /// Whether a contribution's bytes come from disk (true) or are

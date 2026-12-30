@@ -4,13 +4,12 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use sha1::{Digest, Sha1};
-
 use crate::cli::IoMode;
 use crate::error::{BtchkError, Result};
-use crate::io::{EngineInput, FileCache, build_engine, read_up_to};
-use crate::layout::{Contribution, FileSpan, PieceCursor, physical_length, piece_length_at};
-use crate::metainfo::{EntryKind, SHA1_LEN, parse_metainfo};
+use crate::io::{Digest, EngineInput, FileCache, PieceHasher, build_engine, read_up_to};
+use crate::layout::{Contribution, FileSpan, contributions_at, physical_length};
+use crate::merkle;
+use crate::metainfo::{EntryKind, TorrentVersion, parse_metainfo};
 use crate::model::{FileState, PayloadFile, ResolvedFile, TorrentContext, build_context};
 use crate::orphans::{self};
 use crate::paths::{ensure_within_directory, path_exists, path_is_regular_file, prefixed_path};
@@ -96,14 +95,14 @@ pub fn verify_prepared(
     options: &VerificationOptions,
     reporter: &mut dyn Reporter,
 ) -> Result<VerificationReport> {
-    if ctx.meta.version == crate::metainfo::TorrentVersion::V2 {
-        return Err(BtchkError::invalid_info(
-            "v2 verification is not yet implemented",
-        ));
-    }
-
+    // Piece geometry differs fundamentally between versions: v1 pieces
+    // tile the concatenated file stream, v2 pieces never cross files and
+    // tile a virtual stream where every file starts piece-aligned. The
+    // aligned layout makes both geometries computable by the same
+    // contribution machinery once totals are shaped per version.
+    let (total_pieces, stream_length) = piece_geometry(ctx);
     let mut report = VerificationReport {
-        pieces_total: ctx.meta.piece_hashes.len(),
+        pieces_total: total_pieces,
         ..Default::default()
     };
 
@@ -218,10 +217,12 @@ pub fn verify_prepared(
 
     // Piece verification through the selected I/O engine. Readers never
     // mutate payload; writes stay here in the coordinator.
-    let total_pieces = ctx.meta.piece_hashes.len();
     let spans: Vec<FileSpan> = ctx.files.iter().map(FileSpan::from).collect();
-    let mut cursor = PieceCursor::new(&spans);
     let mut contributions: Vec<Contribution> = Vec::new();
+    // v2 verification references in piece order: piece-layer entries for
+    // files larger than one piece, pieces root for small files. Widths
+    // travel along because repair needs them for zero-piece references.
+    let v2_refs = build_v2_refs(ctx, total_pieces);
     // Storage profile resolution: explicit --io-mode wins; otherwise the
     // profile (auto-detected from the backing device of the data root)
     // picks the reader. Detection only runs when it can influence the choice.
@@ -251,7 +252,7 @@ pub fn verify_prepared(
             files: &ctx.files,
             resolved: &resolved,
             piece_length: ctx.meta.piece_length,
-            total_length: ctx.meta.total_length,
+            total_length: stream_length,
             total_pieces,
             version: ctx.meta.version,
         },
@@ -260,20 +261,31 @@ pub fn verify_prepared(
     // Synchronous re-read state for post-repair checks only.
     let mut cache = FileCache::new(HANDLE_CACHE_LIMIT);
     let mut chunk = vec![0u8; READ_CHUNK];
-    let zeros = vec![0u8; READ_CHUNK];
-    let mut hasher = Sha1::new();
-    let mut zero_cache: HashMap<u64, [u8; SHA1_LEN]> = HashMap::new();
+    let mut hasher = PieceHasher::new(ctx.meta.version);
+    let mut zero_cache: HashMap<(u64, usize), Digest> = HashMap::new();
     let mut reported: HashSet<PathBuf> = HashSet::new();
     let mut failed = false;
 
-    for (index, expected) in ctx.meta.piece_hashes.iter().enumerate() {
-        let size = piece_length_at(
+    for index in 0..total_pieces {
+        let (expected, width) = piece_reference(ctx, &v2_refs, index);
+        // The same geometry function the engines dispatch on: progress,
+        // skip logic and repair targeting can never diverge from what
+        // was actually hashed. v1's contiguous layout and v2's aligned
+        // layout both resolve through it correctly.
+        contributions_at(
+            &spans,
             ctx.meta.piece_length,
-            ctx.meta.total_length,
-            index,
+            stream_length,
             total_pieces,
+            index,
+            &mut contributions,
         );
-        cursor.advance(size, &mut contributions);
+        // Real byte count of the piece, not grid coverage: v2 alignment
+        // gaps are part of the virtual stream but carry no data, and the
+        // zero-repair reference must hash the content length exactly.
+        // v1 contributions tile every piece fully, so this is identical
+        // to grid coverage there.
+        let size: u64 = contributions.iter().map(|c| c.len).sum();
         report.logical_bytes += size;
         report.physical_bytes += physical_length(&contributions);
         reporter.advance(physical_length(&contributions));
@@ -289,19 +301,14 @@ pub fn verify_prepared(
         }
 
         let digest = engine.digest(index, &contributions)?;
-        // v2 never reaches this loop - the guard at entry rejects it -
-        // so the engine can only produce v1 digests here.
-        let crate::io::Digest::V1(digest) = digest else {
-            unreachable!("v2 verification is guarded at entry")
-        };
-        if digest == *expected {
+        if digest == expected {
             report.pieces_verified += 1;
             continue;
         }
 
         let mut actual = digest;
         if options.overwrite_empty_pieces
-            && repair::zero_piece_digest(size, &mut zero_cache) == *expected
+            && zero_reference(size, width, ctx.meta.version, &mut zero_cache) == expected
         {
             // All in-flight reads are disjoint from this piece's range, but
             // quiesce anyway so no reader touches data during the write.
@@ -323,11 +330,10 @@ pub fn verify_prepared(
                     &mut cache,
                     &mut hasher,
                     &mut chunk,
-                    &zeros,
                 ) {
                     Ok(()) => {
-                        let repaired: [u8; SHA1_LEN] = hasher.finalize_reset().into();
-                        if repaired == *expected {
+                        let repaired = hasher.finish(width);
+                        if repaired == expected {
                             reporter.message(&format!(
                                 "Piece {index} successfully overwritten and verified"
                             ));
@@ -351,7 +357,7 @@ pub fn verify_prepared(
         report_mismatch(
             &MismatchContext {
                 index,
-                expected,
+                expected: &expected,
                 actual: &actual,
                 contributions: &contributions,
                 resolved: &resolved,
@@ -569,15 +575,108 @@ fn collect_size_mismatches(
     mismatches
 }
 
+/// Piece count and virtual stream length, shaped per version: v1 tiles
+/// the concatenated file stream; v2 tiles a stream where every file
+/// starts piece-aligned, so its length is the furthest aligned end.
+fn piece_geometry(ctx: &TorrentContext) -> (usize, u64) {
+    match ctx.meta.version {
+        TorrentVersion::V1 => (ctx.meta.piece_hashes.len(), ctx.meta.total_length),
+        TorrentVersion::V2 => {
+            let pieces: u64 = ctx
+                .files
+                .iter()
+                .map(|f| f.length.div_ceil(ctx.meta.piece_length))
+                .sum();
+            let stream = ctx
+                .files
+                .iter()
+                .map(|f| f.offset + f.length)
+                .max()
+                .unwrap_or(0);
+            (pieces as usize, stream)
+        }
+    }
+}
+
+/// v2 verification references in piece order, paired with the leaf width
+/// of each piece's merkle tree. Empty for v1. Parse-time validation
+/// guarantees the pieces roots and layers exist exactly where required.
+fn build_v2_refs(ctx: &TorrentContext, total_pieces: usize) -> Vec<([u8; 32], usize)> {
+    if ctx.meta.version != TorrentVersion::V2 {
+        return Vec::new();
+    }
+    let width = merkle::piece_width(ctx.meta.piece_length);
+    let mut refs = Vec::with_capacity(total_pieces);
+    for spec in &ctx.meta.files {
+        if spec.length > ctx.meta.piece_length {
+            let layer = spec.piece_layer.as_ref().expect("layer validated at parse");
+            for hash in layer {
+                refs.push((*hash, width));
+            }
+        } else if spec.length > 0 {
+            let root = spec.pieces_root.expect("root validated at parse");
+            refs.push((root, merkle::file_width(spec.length)));
+        }
+    }
+    debug_assert_eq!(
+        refs.len(),
+        total_pieces,
+        "reference table must cover exactly the piece space"
+    );
+    refs
+}
+
+/// The hash a piece must match plus its tree width: the torrent's piece
+/// hashes for v1, the per-file layer/root references for v2.
+fn piece_reference(
+    ctx: &TorrentContext,
+    v2_refs: &[([u8; 32], usize)],
+    index: usize,
+) -> (Digest, usize) {
+    match ctx.meta.version {
+        TorrentVersion::V1 => (Digest::V1(ctx.meta.piece_hashes[index]), 0),
+        TorrentVersion::V2 => {
+            let (hash, width) = v2_refs[index];
+            (Digest::V2(hash), width)
+        }
+    }
+}
+
+/// The digest a piece of `size` zero bytes would produce - the reference
+/// for overwrite-with-zeros repair. Width only matters for v2 merkle
+/// trees; the cache key carries it because same-sized pieces of
+/// different files can have different widths.
+fn zero_reference(
+    size: u64,
+    width: usize,
+    version: TorrentVersion,
+    cache: &mut HashMap<(u64, usize), Digest>,
+) -> Digest {
+    if let Some(digest) = cache.get(&(size, width)) {
+        return *digest;
+    }
+    let mut hasher = PieceHasher::new(version);
+    hasher.feed_zeros(size);
+    let digest = hasher.finish(width);
+    cache.insert((size, width), digest);
+    digest
+}
+
+fn hex_digest(digest: &Digest) -> String {
+    match digest {
+        Digest::V1(hash) => hex(hash),
+        Digest::V2(hash) => hex(hash),
+    }
+}
+
 /// Feed a piece's contributions into the hasher. Padding and unreadable
 /// tails contribute zeros; real I/O errors propagate.
 fn hash_contributions(
     contributions: &[Contribution],
     resolved: &[ResolvedFile],
     cache: &mut FileCache,
-    hasher: &mut Sha1,
+    hasher: &mut PieceHasher,
     chunk: &mut [u8],
-    zeros: &[u8],
 ) -> Result<()> {
     for c in contributions {
         if c.len == 0 {
@@ -585,29 +684,13 @@ fn hash_contributions(
         }
         let file = &resolved[c.file_index];
         if c.kind == EntryKind::Padding || file.state == FileState::Missing {
-            feed_zeros(hasher, c.len, zeros);
+            hasher.feed_zeros(c.len);
             continue;
         }
         let handle = cache.get(&file.path)?;
-        feed_file_range(
-            handle,
-            &file.path,
-            c.file_offset,
-            c.len,
-            hasher,
-            chunk,
-            zeros,
-        )?;
+        feed_file_range(handle, &file.path, c.file_offset, c.len, hasher, chunk)?;
     }
     Ok(())
-}
-
-fn feed_zeros(hasher: &mut Sha1, mut len: u64, zeros: &[u8]) {
-    while len > 0 {
-        let take = len.min(zeros.len() as u64) as usize;
-        hasher.update(&zeros[..take]);
-        len -= take as u64;
-    }
 }
 
 fn feed_file_range(
@@ -615,9 +698,8 @@ fn feed_file_range(
     path: &Path,
     offset: u64,
     len: u64,
-    hasher: &mut Sha1,
+    hasher: &mut PieceHasher,
     chunk: &mut [u8],
-    zeros: &[u8],
 ) -> Result<()> {
     let mut done = 0u64;
     while done < len {
@@ -626,13 +708,13 @@ fn feed_file_range(
             .map_err(|source| BtchkError::read(path, source))?;
         if got == 0 {
             // Truncated file: the unread remainder contributes zeros.
-            feed_zeros(hasher, len - done, zeros);
+            hasher.feed_zeros(len - done);
             break;
         }
-        hasher.update(&chunk[..got]);
+        hasher.feed(&chunk[..got]);
         done += got as u64;
         if (got as u64) < want as u64 {
-            feed_zeros(hasher, len - done, zeros);
+            hasher.feed_zeros(len - done);
             break;
         }
     }
@@ -642,8 +724,8 @@ fn feed_file_range(
 /// All inputs needed to report and mark one hash mismatch.
 struct MismatchContext<'a> {
     index: usize,
-    expected: &'a [u8; SHA1_LEN],
-    actual: &'a [u8; SHA1_LEN],
+    expected: &'a Digest,
+    actual: &'a Digest,
     contributions: &'a [Contribution],
     resolved: &'a [ResolvedFile],
     options: &'a VerificationOptions,
@@ -692,8 +774,8 @@ fn report_mismatch(
                 }
             }
         }
-        reporter.message(&format!("Expected hash: {}", hex(ctx.expected)));
-        reporter.message(&format!("Actual hash:   {}", hex(ctx.actual)));
+        reporter.message(&format!("Expected hash: {}", hex_digest(ctx.expected)));
+        reporter.message(&format!("Actual hash:   {}", hex_digest(ctx.actual)));
     }
     for c in ctx.contributions {
         if c.kind == EntryKind::Payload {

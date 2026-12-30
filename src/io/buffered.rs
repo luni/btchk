@@ -11,12 +11,6 @@ use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 
 use super::pipeline::{Dispatcher, PieceResult, Task};
 use super::{Digest, EngineInput, FileCache, PieceEngine, PieceHasher, WorkerContext, read_up_to};
-
-/// Width zero is invalid for merkle trees - if v2 verification ever
-/// dispatches before the integration wires real widths through, the
-/// merkle assertions fire instead of silently computing wrong roots.
-/// v1 ignores the width parameter entirely.
-const WIDTH_UNWIRED: usize = 0;
 use crate::error::{BtchkError, Result};
 use crate::layout::Contribution;
 
@@ -30,7 +24,7 @@ enum WMsg {
     Data { buf: Vec<u8>, len: usize },
     Zeros { len: u64 },
     Fail { index: usize, error: BtchkError },
-    End { index: usize },
+    End { index: usize, width: usize },
 }
 
 pub struct BufferedEngine {
@@ -248,7 +242,14 @@ fn reader_thread(
             // the page cache so verification does not evict useful data.
             super::evict_cached(handle, c.file_offset, c.len);
         }
-        if worker.send(WMsg::End { index: task.index }).is_err() {
+        let width = ctx.task_width(&task.contributions);
+        if worker
+            .send(WMsg::End {
+                index: task.index,
+                width,
+            })
+            .is_err()
+        {
             break;
         }
     }
@@ -270,7 +271,7 @@ fn hash_worker(
         match msg {
             WMsg::Piece => {
                 // Discard any partial state left by an aborted piece.
-                let _ = hasher.finish(WIDTH_UNWIRED);
+                hasher.reset();
             }
             WMsg::Data { buf, len } => {
                 hasher.feed(&buf[..len]);
@@ -283,11 +284,11 @@ fn hash_worker(
                     outcome: Err(error),
                 });
             }
-            WMsg::End { index } => {
+            WMsg::End { index, width } => {
                 if res_tx
                     .send(PieceResult {
                         index,
-                        outcome: Ok(hasher.finish(WIDTH_UNWIRED)),
+                        outcome: Ok(hasher.finish(width)),
                     })
                     .is_err()
                 {

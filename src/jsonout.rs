@@ -17,6 +17,9 @@ pub struct Tool {
 pub struct Torrent {
     pub file: String,
     pub name: String,
+    /// Bittorrent format version: 1 or 2. Hybrids report 1, matching
+    /// the inventory they verify through.
+    pub format_version: u8,
     pub multi_file: bool,
     pub piece_length: u64,
     pub total_length: u64,
@@ -125,13 +128,27 @@ fn tool() -> Tool {
 }
 
 pub fn torrent_section(torrent_file: &std::path::Path, meta: &MetaInfo) -> Torrent {
+    // v1 pieces tile the concatenated stream and arrive as a hash list;
+    // v2 pieces are per-file and enumerated from the file geometry.
+    let pieces = if meta.version == crate::metainfo::TorrentVersion::V2 {
+        meta.files
+            .iter()
+            .map(|f| f.length.div_ceil(meta.piece_length) as usize)
+            .sum()
+    } else {
+        meta.piece_hashes.len()
+    };
     Torrent {
         file: lossy(torrent_file),
         name: meta.name.clone(),
+        format_version: match meta.version {
+            crate::metainfo::TorrentVersion::V1 => 1,
+            crate::metainfo::TorrentVersion::V2 => 2,
+        },
         multi_file: meta.multi_file,
         piece_length: meta.piece_length,
         total_length: meta.total_length,
-        pieces: meta.piece_hashes.len(),
+        pieces,
         files: meta.files.len(),
     }
 }
