@@ -14,10 +14,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use sha1::{Digest, Sha1};
 
 #[derive(Parser)]
-#[command(
-    name = "benchmark_remote",
-    about = "Remote benchmark helper for btchk"
-)]
+#[command(name = "benchmark_remote", about = "Remote benchmark helper for btchk")]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,

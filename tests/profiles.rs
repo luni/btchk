@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{PIECE, single_file, tmpdir, btchk};
+use common::{PIECE, btchk, single_file, tmpdir};
 
 fn payload() -> Vec<u8> {
     vec![7u8; 100_000]

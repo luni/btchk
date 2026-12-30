@@ -10,7 +10,7 @@ Usage:
     python3 scripts/differential_fuzz.py [iterations] [seed]
 
 Requires a checkout of the python-legacy branch with uv sync run in it;
-point PYLEGACY at it (default: /tmp/pylegacy) and build the release
+point PYLEGACY at it (default: ~/.cache/pylegacy) and build the release
 binary first (cargo build --release).
 
 Known intentional divergences are normalized away:
@@ -24,7 +24,7 @@ import hashlib, os, random, subprocess, sys, tempfile
 
 RUST = os.environ.get('BTCHK_BIN', os.path.join(os.path.dirname(__file__), '..', 'target', 'release', 'btchk'))
 # uv resolves the project path against each scenario's cwd; pin it absolute
-PYLEGACY = os.path.abspath(os.environ.get('PYLEGACY', '/tmp/pylegacy'))
+PYLEGACY = os.path.abspath(os.environ.get('PYLEGACY', os.path.expanduser('~/.cache/pylegacy')))
 PY = ['uv', 'run', '--project', PYLEGACY, 'python', '-m', 'check_by_torrent']
 
 # preflight: a dead oracle (missing checkout, unsynced venv) must not look

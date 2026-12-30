@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{tmpdir, btchk};
+use common::{btchk, tmpdir};
 
 #[test]
 fn completions_generate_without_positional() {
