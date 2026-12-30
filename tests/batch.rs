@@ -74,7 +74,7 @@ fn batch_missing_directory_errors() {
     let dir = tmpdir();
     let outcome = btchk(dir.path(), ["--batch", "no-such-dir"]);
     assert_eq!(outcome.code, 1);
-    assert!(outcome.stderr.contains("not found"));
+    assert!(outcome.stderr.contains("is not a directory"));
 }
 
 #[test]

@@ -23,6 +23,9 @@ fn run(cli: Cli) -> ExitCode {
     let batch = cli.batch;
     let cli = cli.into_options();
 
+    if cli.options.delete_orphans && !cli.options.list_orphans {
+        eprintln!("Warning: --delete-orphans implies --list-orphans");
+    }
     if batch {
         return run_batch(&cli, json);
     }
@@ -46,7 +49,7 @@ fn run(cli: Cli) -> ExitCode {
 fn run_batch(cli: &btchk::cli::CliOptions, json: bool) -> ExitCode {
     let dir = &cli.torrent_file;
     if !dir.is_dir() {
-        let msg = format!("Batch directory '{}' not found", dir.display());
+        let msg = format!("Batch path '{}' is not a directory", dir.display());
         eprintln!("Error: {msg}");
         if json {
             jsonout::print(&jsonout::error_document(&msg));
@@ -120,10 +123,6 @@ fn verify_one(
         eprintln!("Error: {msg}");
         return (false, jsonout::error_document_for(Some(torrent_file), &msg));
     }
-    if options.delete_orphans && !options.list_orphans {
-        eprintln!("Warning: --delete-orphans implies --list-orphans");
-    }
-
     let orphan_mode = options.list_orphans || options.delete_orphans;
 
     let ctx = match verify::prepare(torrent_file, path) {
@@ -154,7 +153,8 @@ fn verify_one(
     match outcome {
         Ok(report) => {
             let success = report.success;
-            let doc = jsonout::verification_document(torrent_file, &ctx.meta, &report);
+            let doc =
+                jsonout::verification_document(torrent_file, &ctx.meta, &report, options.dry_run);
             if success {
                 if !orphan_mode && !json {
                     println!("Verification successful");

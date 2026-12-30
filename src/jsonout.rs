@@ -60,11 +60,16 @@ pub struct Orphans {
     pub ambiguous: Vec<String>,
     pub deleted: usize,
     pub failed: usize,
+    /// False when parts of the tree could not be scanned - results partial.
+    pub complete: bool,
 }
 
 #[derive(Serialize)]
 pub struct Outcome {
     pub success: bool,
+    /// Whether mutations were simulated only. Without this a consumer
+    /// cannot tell whether `deleted`/`marked_incomplete` actually happened.
+    pub dry_run: bool,
     pub pieces: Pieces,
     pub bytes: Bytes,
     pub mismatched_pieces: Vec<usize>,
@@ -136,6 +141,7 @@ pub fn verification_document(
     torrent_file: &std::path::Path,
     meta: &MetaInfo,
     report: &VerificationReport,
+    dry_run: bool,
 ) -> Document {
     Document {
         schema: 1,
@@ -143,6 +149,7 @@ pub fn verification_document(
         torrent: Some(torrent_section(torrent_file, meta)),
         result: Some(Outcome {
             success: report.success,
+            dry_run,
             pieces: Pieces {
                 total: report.pieces_total,
                 verified: report.pieces_verified,
@@ -174,6 +181,7 @@ pub fn verification_document(
                 ambiguous: lossy_all(&o.ambiguous),
                 deleted: o.deleted,
                 failed: o.failed,
+                complete: o.complete,
             }),
         }),
         error: None,
