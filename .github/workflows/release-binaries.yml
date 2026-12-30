@@ -35,10 +35,12 @@ jobs:
             target: x86_64-unknown-linux-musl
             label: linux-x86_64-musl
             binary: btchk
+            packaging: unix
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
             label: linux-aarch64-musl
             binary: btchk
+            packaging: unix
             # cross-linking aarch64 musl needs no cross toolchain: rust-lld
             # plus musl self-contained linking is sufficient (pure Rust)
             rustflags: "-C linker=rust-lld"
@@ -46,14 +48,22 @@ jobs:
             target: x86_64-pc-windows-msvc
             label: windows-x86_64
             binary: btchk.exe
+            packaging: windows
           - os: macos-latest
             target: aarch64-apple-darwin
             label: macos-aarch64
             binary: btchk
-          - os: macos-latest
+            packaging: unix
+          # Native Intel build on the dedicated self-hosted runner. Unlike
+          # the former cross-compile from arm64 this binary is smoke-tested
+          # on the exact architecture it ships for. The intel-mac label is
+          # assigned at runner registration time; without it any macOS
+          # self-hosted runner in the repo could pick the job up.
+          - os: [self-hosted, intel-mac]
             target: x86_64-apple-darwin
             label: macos-x86_64
             binary: btchk
+            packaging: unix
 
     steps:
       - name: Checkout code
@@ -76,7 +86,7 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Package (windows)
-        if: matrix.os == 'windows-latest'
+        if: matrix.packaging == 'windows'
         shell: pwsh
         run: |
           $name = "btchk-${{ inputs.tag }}-${{ matrix.label }}"
@@ -86,7 +96,7 @@ jobs:
           echo "asset=dist/$name.zip" >> $env:GITHUB_ENV
 
       - name: Package (unix)
-        if: matrix.os != 'windows-latest'
+        if: matrix.packaging == 'unix'
         shell: bash
         run: |
           set -euo pipefail
@@ -95,6 +105,16 @@ jobs:
           cp "target/${{ matrix.target }}/release/${{ matrix.binary }}" dist/
           (cd dist && tar -czf "$name.tar.gz" "${{ matrix.binary }}")
           echo "asset=dist/$name.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Smoke-test native binary
+        if: matrix.label == 'macos-x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="target/${{ matrix.target }}/release/${{ matrix.binary }}"
+          test -x "$bin"
+          "$bin" --version
+          "$bin" --help > /dev/null
 
       - name: Upload asset
         shell: bash
