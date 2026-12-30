@@ -6,6 +6,7 @@ pub mod error;
 pub mod io;
 pub mod jsonout;
 pub mod layout;
+pub mod merkle;
 pub mod metainfo;
 pub mod model;
 pub mod orphans;
