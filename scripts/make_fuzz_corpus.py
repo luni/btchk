@@ -8,7 +8,6 @@ adds no structural coverage.
 """
 
 import hashlib
-import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "fuzz" / "corpus"
@@ -67,8 +66,20 @@ def write(target, name, data):
     (d / name).write_bytes(data)
 
 
+def wipe_own_seeds(target, names):
+    """Remove only the seeds this script writes.
+
+    Never wipe the whole corpus directory: fuzzing sessions grow it with
+    coverage-distinct units, and regenerating seeds must not destroy that
+    accumulated coverage.
+    """
+    for name in names:
+        path = ROOT / target / name
+        if path.exists():
+            path.unlink()
+
+
 def main():
-    shutil.rmtree(ROOT, ignore_errors=True)
 
     # --- metainfo_parse seeds: full torrents, valid and near-valid ---
     m = [
@@ -112,6 +123,7 @@ def main():
             b"name": b"x", b"meta version": 2, b"file tree": {},
         })),
     ]
+    wipe_own_seeds("metainfo_parse", [name for name, _ in m])
     for name, data in m:
         write("metainfo_parse", name, data)
 
@@ -138,6 +150,7 @@ def main():
         ("binary-garbage", bytes(range(256))),
         ("empty", b""),
     ]
+    wipe_own_seeds("bencode_decode", [name for name, _ in b])
     for name, data in b:
         write("bencode_decode", name, data)
 
