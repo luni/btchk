@@ -112,3 +112,18 @@ fn batch_json_composition() {
     // no human headers leaked into the json document
     assert!(!outcome.stdout.contains("== "));
 }
+
+#[test]
+fn batch_matches_uppercase_extension() {
+    let dir = tmpdir();
+    batch_torrent(dir.path(), "upper", &vec![1u8; 40_000], false);
+    // rename to the uppercase form common on Windows-origin files
+    std::fs::rename(
+        dir.path().join("upper.torrent"),
+        dir.path().join("upper.TORRENT"),
+    )
+    .unwrap();
+    let outcome = btchk(dir.path(), ["--batch", "."]);
+    assert_eq!(outcome.code, 0, "stderr: {}", outcome.stderr);
+    assert!(outcome.stdout.contains("batch: 1/1 verified"));
+}

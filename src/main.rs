@@ -56,12 +56,30 @@ fn run_batch(cli: &btchk::cli::CliOptions, json: bool) -> ExitCode {
         }
         return ExitCode::from(1);
     }
-    let mut torrents: Vec<_> = match std::fs::read_dir(dir) {
-        Ok(entries) => entries
-            .filter_map(std::result::Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "torrent") && p.is_file())
-            .collect(),
+    let mut torrents = Vec::new();
+    match std::fs::read_dir(dir) {
+        Ok(entries) => {
+            for entry in entries {
+                match entry {
+                    Ok(entry) => {
+                        let path = entry.path();
+                        // Uppercase extensions exist in the wild (Windows),
+                        // so match case-insensitively.
+                        let is_torrent = path
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case("torrent"));
+                        if is_torrent && path.is_file() {
+                            torrents.push(path);
+                        }
+                    }
+                    Err(e) => {
+                        // A silently dropped entry could hide a torrent the
+                        // caller expects verified; surface it instead.
+                        eprintln!("Warning: Failed to read entry in '{}': {e}", dir.display());
+                    }
+                }
+            }
+        }
         Err(e) => {
             let msg = format!("Cannot read batch directory '{}': {e}", dir.display());
             eprintln!("Error: {msg}");
@@ -70,7 +88,7 @@ fn run_batch(cli: &btchk::cli::CliOptions, json: bool) -> ExitCode {
             }
             return ExitCode::from(1);
         }
-    };
+    }
     torrents.sort();
     if torrents.is_empty() {
         let msg = format!("No torrent files found in '{}'", dir.display());
