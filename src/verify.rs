@@ -141,6 +141,7 @@ pub fn verify_prepared(
             reporter.message(&format!("  - {}", resolved[i].declared_path.display()));
         }
         if !options.continue_on_error {
+            reporter.finish();
             return Ok(report);
         }
         reporter.message("\nContinuing despite missing files (--continue-on-error).");
@@ -161,6 +162,7 @@ pub fn verify_prepared(
             reporter.message(&format!("  - {}", resolved[i].path.display()));
         }
         if !options.continue_on_error {
+            reporter.finish();
             return Ok(report);
         }
         reporter.message("\nContinuing despite non-regular files.");
@@ -202,6 +204,7 @@ pub fn verify_prepared(
                 }
             }
             report.marked_files = marked.iter().cloned().collect();
+            reporter.finish();
             return Ok(report);
         }
         reporter.message("\nContinuing despite file size mismatches.");
