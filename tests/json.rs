@@ -107,6 +107,10 @@ fn json_suppresses_human_stdout() {
     );
 }
 
+// linux-only: APFS (macOS) rejects invalid-UTF8 byte sequences at file
+// creation, and Windows has no raw-bytes filename concept at all - the
+// premise only exists on filesystems with arbitrary-byte filenames
+#[cfg(target_os = "linux")]
 #[test]
 fn json_non_utf8_orphan_filename_does_not_crash() {
     use std::os::unix::ffi::OsStrExt;
