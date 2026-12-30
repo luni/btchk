@@ -237,6 +237,9 @@ fn reader_thread(
                     }
                 }
             }
+            // Consumed ranges never see a second read; keep them out of
+            // the page cache so verification does not evict useful data.
+            super::evict_cached(handle, c.file_offset, c.len);
         }
         if worker.send(WMsg::End { index: task.index }).is_err() {
             break;

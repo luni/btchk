@@ -79,6 +79,9 @@ fn feed_positioned(
             break;
         }
     }
+    // Consumed ranges never see a second read; eviction on non-resident
+    // pages (truncated tail) is a no-op.
+    super::evict_cached(handle, offset, len);
     Ok(())
 }
 
@@ -194,6 +197,9 @@ fn feed_mapped(
             }
         })?;
         hasher.feed(&map[prefix..prefix + want as usize]);
+        // fd-level eviction reaches the page cache backing the mapping;
+        // at most one page of alignment slack at the window start.
+        super::evict_cached(handle, aligned, map_len as u64);
         off += want;
         remaining -= want;
     }

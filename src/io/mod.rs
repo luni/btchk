@@ -113,6 +113,32 @@ pub fn read_up_to(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize>
     Ok(done)
 }
 
+/// Best-effort eviction of a consumed range from the page cache.
+/// Verification reads every byte exactly once; the cached copies are dead
+/// weight that evicts useful data. Linux: posix_fadvise(DONTNEED). Errors
+/// are ignored deliberately - a failed hint must never fail verification.
+/// No-op on other platforms (macOS fcntl F_NOCACHE and Windows
+/// FILE_FLAG_NO_BUFFERING at open time are possible follow-ups).
+#[cfg(target_os = "linux")]
+pub fn evict_cached(file: &File, offset: u64, len: u64) {
+    use std::os::unix::io::AsRawFd;
+    unsafe {
+        libc::posix_fadvise(
+            file.as_raw_fd(),
+            offset as libc::off_t,
+            len as libc::off_t,
+            libc::POSIX_FADV_DONTNEED,
+        );
+    }
+}
+
+/// Best-effort eviction of a consumed range from the page cache.
+/// No-op outside Linux; see the Linux implementation.
+#[cfg(not(target_os = "linux"))]
+pub fn evict_cached(file: &File, offset: u64, len: u64) {
+    let _ = (file, offset, len);
+}
+
 /// Bounded cache of read-only file handles keyed by path. Evicts the
 /// least recently used entry; pieces spanning more files than the
 /// capacity re-open handles instead of thrashing the whole cache.
