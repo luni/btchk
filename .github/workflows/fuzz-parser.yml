@@ -1,0 +1,52 @@
+name: Parser fuzzing
+
+# Weekly time-boxed cargo-fuzz run against the bencode/metainfo parsers -
+# the attack surface SECURITY.md names for malicious manifests. The
+# validators are written defensively, so this verifies those invariants
+# hold against adversarial input and alarms if validation ever weakens.
+# Crash reproduction: download the artifact, then
+#   cargo +nightly fuzz run <target> fuzz/artifacts/<target>/<crash-file>
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  schedule:
+    - cron: '41 4 * * 0'  # Sunday 04:41 UTC, offset from differential fuzz
+  workflow_dispatch:
+
+jobs:
+  fuzz:
+    name: cargo-fuzz parser targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+
+      - name: Install cargo-fuzz
+        # Compiled from source instead of a binary-install action: one less
+        # third-party action in the supply chain, at ~2 minutes weekly cost.
+        run: cargo install cargo-fuzz --locked
+
+      - name: Fuzz bencode_decode
+        run: cargo +nightly fuzz run bencode_decode -- -max_total_time=600 -timeout=10 -max_len=65536
+
+      - name: Fuzz metainfo_parse
+        run: cargo +nightly fuzz run metainfo_parse -- -max_total_time=600 -timeout=10 -max_len=65536
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crash-artifacts
+          path: fuzz/artifacts/
+          retention-days: 30

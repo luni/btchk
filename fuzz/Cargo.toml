@@ -1,0 +1,27 @@
+[package]
+name = "btchk-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+btchk = { path = ".." }
+
+[[bin]]
+name = "bencode_decode"
+path = "fuzz_targets/bencode_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "metainfo_parse"
+path = "fuzz_targets/metainfo_parse.rs"
+test = false
+doc = false
+
+# Prevent the fuzz crate from joining the parent workspace.
+[workspace]

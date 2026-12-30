@@ -178,5 +178,12 @@ cargo test --locked
 cargo build --locked --release
 ```
 
+Parser fuzzing with cargo-fuzz (nightly):
+
+```bash
+cargo +nightly fuzz run bencode_decode
+cargo +nightly fuzz run metainfo_parse
+```
+
 Remote benchmarks on the dedicated host only:
 `scripts/benchmark_remote.sh root@192.168.178.177`
