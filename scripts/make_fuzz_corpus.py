@@ -96,9 +96,12 @@ def main():
         ("valid-deep-multi", torrent(multi(b"root", [(["a", "b", "c", "d", "e.bin"], 100)]))),
         ("valid-large-piece-length", torrent(single(b"big.bin", 1000, piece_len=1 << 24))),
         ("valid-many-files", torrent(multi(b"root", [([f"f{i}.bin"], 100) for i in range(50)]))),
+        # hybrid carries v1 inventory AND v2 keys: the parser's v2_only
+        # detection must not reject it, verification flows through v1
         ("hybrid-v2-shaped", torrent(
-            single(b"file.bin", 1000),
-        ) + b"", ),
+            single(b"file.bin", 1000)
+            | {b"meta version": 2, b"file tree": {b"file.bin": {b"": {b"length": 1000}}}},
+        )),
         ("malformed-truncated", torrent(single(b"file.bin", 1000))[:-10]),
         ("malformed-huge-length", torrent({
             b"name": b"x",
