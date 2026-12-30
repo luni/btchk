@@ -90,6 +90,8 @@ pub struct Document {
 #[derive(Serialize)]
 pub struct ErrorObj {
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub torrent_file: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -181,6 +183,12 @@ pub fn verification_document(
 
 /// Document for a failure before verification could start.
 pub fn error_document(message: &str) -> Document {
+    error_document_for(None, message)
+}
+
+/// Error document attributed to a specific torrent file - batch consumers
+/// need to tell failures apart.
+pub fn error_document_for(torrent_file: Option<&std::path::Path>, message: &str) -> Document {
     Document {
         schema: 1,
         tool: tool(),
@@ -188,6 +196,7 @@ pub fn error_document(message: &str) -> Document {
         result: None,
         error: Some(ErrorObj {
             message: message.to_string(),
+            torrent_file: torrent_file.map(lossy),
         }),
         batch: None,
     }

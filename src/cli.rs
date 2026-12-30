@@ -81,6 +81,11 @@ pub struct Cli {
     /// instead of human output (diagnostics stay on stderr)
     #[arg(long)]
     pub json: bool,
+    /// Verify every *.torrent file in the directory given as positional
+    /// (non-recursive, each torrent resolving its payload in its own
+    /// directory); the PATH override is meaningless across torrents
+    #[arg(long, conflicts_with = "path")]
+    pub batch: bool,
     /// Reader implementation
     #[arg(long, value_enum, default_value_t = IoMode::Auto)]
     pub io_mode: IoMode,

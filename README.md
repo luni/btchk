@@ -145,6 +145,21 @@ versioned (`"schema": 1`) and evolves additively within a version.
 btchk release.torrent /data --json | jq '.result.success'
 ```
 
+`--batch` verifies every `*.torrent` file in a directory (non-recursive,
+sorted order). Each torrent resolves its payload in its own directory -
+the layout where torrents sit beside their downloads - and failures are
+isolated per torrent: a malformed or corrupted entry never stops the
+rest. Human mode prints a header per torrent plus a final summary; exit
+code is 0 only if every torrent verifies. `--json --batch` composes into
+a single document with one result (or attributed error) per torrent.
+Mutation flags like `--delete-orphans` apply to every torrent in the
+batch - use them deliberately.
+
+```bash
+btchk --batch /downloads
+btchk --batch /downloads --json | jq '.batch | {total: .torrents_total, ok: .torrents_ok}'
+```
+
 ## Exit codes
 
 | code | meaning |
