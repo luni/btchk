@@ -1,0 +1,29 @@
+name: runner probe
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    runs-on: [self-hosted, intel-mac]
+    timeout-minutes: 10
+    steps:
+      - name: Platform and tool probe
+        run: |
+          set -x
+          uname -a
+          uname -m
+          gh --version
+          xcode-select -p
+          cc --version | head -1
+      - name: Rust compile probe
+        run: |
+          set -euxo pipefail
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal 2>/dev/null || true
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustc --version || true
+          cd "$(mktemp -d)"
+          cargo new probe --bin 2>/dev/null || cargo init probe --bin
+          cd probe
+          cargo build --release 2>&1 | tail -2
+          ./target/release/probe
+          file target/release/probe | head -1
