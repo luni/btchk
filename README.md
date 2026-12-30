@@ -105,6 +105,13 @@ Detection walks partition and md/dm slave stacks to the leaf disks and
 treats hypervisor-virtual devices as unknown, since they misreport
 rotation. An explicit `--io-mode` always wins over the profile.
 
+Inside virtual machines this means `auto` always lands on `balanced` -
+even when the host backing is rotational, because hypervisors hide it.
+Measured on an HDD-RAID-backed VM: `balanced` (parallel) reached
+~400-500 MiB/s where an explicit `--io-profile hdd` delivered 756-860
+MiB/s, roughly 40% throughput left on the table. On virtualized storage
+with known backing, pass the profile explicitly.
+
 ### Mutation flags and safety
 
 `btchk` only reads payload unless one of these flags is given:
